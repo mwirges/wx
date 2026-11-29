@@ -26,11 +26,11 @@ func NewTheme() fyne.Theme {
 func (t *Theme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
 	switch name {
 	case theme.ColorNameBackground, theme.ColorNameMenuBackground, theme.ColorNameOverlayBackground:
-		return color.NRGBA{R: 0x06, G: 0x0A, B: 0x14, A: 0xFF}
+		return color.NRGBA{R: 0x05, G: 0x0A, B: 0x16, A: 0xFF}
 	case theme.ColorNameHeaderBackground, theme.ColorNameInputBackground:
-		return color.NRGBA{R: 0x0A, G: 0x12, B: 0x22, A: 0xFF}
+		return color.NRGBA{R: 0x08, G: 0x12, B: 0x24, A: 0xFF}
 	case theme.ColorNameButton:
-		return color.NRGBA{R: 0x0E, G: 0x1A, B: 0x2D, A: 0xFF}
+		return color.NRGBA{R: 0x0C, G: 0x18, B: 0x2E, A: 0xFF}
 	case theme.ColorNameForeground:
 		return color.NRGBA{R: 0xF3, G: 0xF8, B: 0xFF, A: 0xFF}
 	case theme.ColorNamePrimary, theme.ColorNameFocus, theme.ColorNameHyperlink:
@@ -83,8 +83,8 @@ func (t *Theme) Size(name fyne.ThemeSizeName) float32 {
 	}
 }
 
-// Font is the Mac console face: monospace for every style.
+// Font preserves clean sans-serif for readable body/forecast text while
+// telemetry roles in text.go opt into monospace explicitly.
 func (t *Theme) Font(style fyne.TextStyle) fyne.Resource {
-	style.Monospace = true
 	return t.Theme.Font(style)
 }

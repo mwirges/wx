@@ -40,8 +40,8 @@ func NewDailySurface() *DailySurface {
 	s.Root = container.NewVBox(
 		sectionCard("wx.observation", "Atmospheric Telemetry", "GRID.OBS", s.obs),
 		sectionCard("wx.nowcast", "Precipitation Nowcast & Rain Timeline", "RADAR.QPF", s.now),
-		newSection("wx.alerts", consoleCardMark("Tactical Alerts // NWS Watches & Warnings", "NWS.WARN", "alertkicker", colRed, s.alertPulse, s.alerts)),
-		newSection("wx.hourly.strip", s.hoursScroll),
+		newSection("wx.alerts", consoleCardMark("Tactical Alerts · NWS Watches & Warnings", "NWS.WARN", "alertkicker", colRed, s.alertPulse, s.alerts)),
+		sectionCard("wx.hourly.strip", "Hourly Forecast", "24H", container.NewVBox(s.hoursScroll)),
 		sectionCard("wx.days", "Synoptic Forecast Log", "NOAA.NWS", s.days),
 	)
 	return s
@@ -264,15 +264,15 @@ func newRateBar(rates []float64, phases []string) *rateBar {
 }
 
 func (b *rateBar) CreateRenderer() fyne.WidgetRenderer {
-	bg := canvas.NewRectangle(withAlpha(colChassis, 0xA6))
-	bg.CornerRadius = 4
-	bg.StrokeColor = withAlpha(colCyan, 0x40)
+	bg := canvas.NewRectangle(colTileBG)
+	bg.CornerRadius = 12
+	bg.StrokeColor = withAlpha(colCyan, 0x38)
 	bg.StrokeWidth = 1
 	rects := make([]*canvas.Rectangle, len(b.rates))
 	objs := []fyne.CanvasObject{bg}
 	for i := range rects {
 		rects[i] = canvas.NewRectangle(rateColor(b.phases, b.rates, i))
-		rects[i].CornerRadius = 1
+		rects[i].CornerRadius = 4
 		objs = append(objs, rects[i])
 	}
 	return &rateRenderer{bar: b, bg: bg, rects: rects, objs: objs}
@@ -432,7 +432,7 @@ func fillHourly(row *fyne.Container, st *store.Store) {
 		if pop := popText(period["probability_of_precipitation"]); pop != "" {
 			parts = append(parts, tight(pop, "muted"))
 		}
-		row.Add(chip(48, parts...))
+		row.Add(glassRow(colCyan, chip(50, parts...)))
 	}
 	row.Refresh()
 }
@@ -454,17 +454,17 @@ func fillDays(body *fyne.Container, st *store.Store) {
 	body.Refresh()
 }
 
-// alertPlate is the Mac compact alert row: a tinted plate behind the badge.
+// alertPlate is the Mac compact alert row: a tinted glass plate behind the badge.
 func alertPlate(band conditionBand, content fyne.CanvasObject) fyne.CanvasObject {
 	ink := colRed
 	if band == bandYellow {
 		ink = colGold
 	}
 	bg := canvas.NewRectangle(withAlpha(ink, 0x1A))
-	bg.CornerRadius = 6
-	bg.StrokeColor = withAlpha(ink, 0x66)
+	bg.CornerRadius = 12
+	bg.StrokeColor = withAlpha(ink, 0x58)
 	bg.StrokeWidth = 1
-	return container.NewStack(bg, container.NewPadded(content))
+	return container.NewStack(bg, container.New(&insetLayout{h: 10, v: 7}, content))
 }
 
 func periodRow(period map[string]any, units string) fyne.CanvasObject {
@@ -481,9 +481,7 @@ func periodRow(period map[string]any, units string) fyne.CanvasObject {
 	}
 	left := container.NewHBox(skyGlyph(periodGlyph(period), 16), name)
 	row := container.NewBorder(nil, nil, left, container.NewHBox(right...), short)
-	bg := canvas.NewRectangle(withAlpha(colChassis, 0xA6))
-	bg.CornerRadius = 4
-	return container.NewStack(bg, container.NewPadded(row))
+	return glassRow(colCyan, row)
 }
 
 func clockLine(text string) *widget.RichText {
