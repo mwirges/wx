@@ -21,7 +21,7 @@ type OutlookView struct {
 // NewOutlookView builds the outlook page.
 func NewOutlookView() *OutlookView {
 	v := &OutlookView{body: container.NewVBox()}
-	v.Root = newSection("wx.outlooks", container.NewVBox(line("NOAA CLIMATE PREDICTION CENTER (CPC)", "kicker"), v.body))
+	v.Root = sectionCard("wx.outlooks", "NOAA Climate Prediction Center (CPC)", "CPC.OUTLOOK", v.body)
 	return v
 }
 
@@ -42,10 +42,12 @@ func (v *OutlookView) Refresh(st *store.Store) {
 	shift := present.Map(payload["pattern_shift"])
 	if summary := present.AsString(shift["summary"]); summary != "" {
 		role := "muted"
+		accent := colCyan
 		if present.AsBool(shift["has_shift"]) {
 			role = "watch"
+			accent = colAmber
 		}
-		addLine(v.body, summary, role)
+		v.body.Add(glassRow(accent, line(summary, role)))
 	}
 	drought := present.Map(payload["drought"])
 	if status := present.AsString(drought["status"]); status != "" {
@@ -53,7 +55,7 @@ func (v *OutlookView) Refresh(st *store.Store) {
 		if target := present.AsString(drought["target"]); target != "" {
 			extra = " (" + target + ")"
 		}
-		addLine(v.body, "Drought: "+status+extra, "muted")
+		v.body.Add(glassRow(colGold, line("Drought: "+status+extra, "muted")))
 	}
 	for _, item := range present.Slice(payload["outlooks"]) {
 		row := present.Map(item)
@@ -66,7 +68,7 @@ func (v *OutlookView) Refresh(st *store.Store) {
 		}
 		temp := strings.TrimSpace(orDash(present.AsString(row["temp_category"])) + " " + pct(row["temp_probability"]))
 		precip := strings.TrimSpace(orDash(present.AsString(row["precip_category"])) + " " + pct(row["precip_probability"]))
-		addLine(v.body, fmt.Sprintf("%s   Temp %s   Precip %s", horizon, temp, precip), "")
+		v.body.Add(glassRow(colCyan, line(fmt.Sprintf("%s   Temp %s   Precip %s", horizon, temp, precip), "")))
 	}
 }
 
@@ -80,7 +82,7 @@ type ChaseView struct {
 // NewChaseView builds the chase page.
 func NewChaseView(st *store.Store) *ChaseView {
 	v := &ChaseView{body: container.NewVBox(), store: st}
-	v.Root = newSection("wx.chase", container.NewVBox(line("REMOTE STORM CHASING // NATIONAL SEVERE CLUSTERS", "kicker"), v.body))
+	v.Root = sectionCardTone("wx.chase", "Remote Storm Chasing · National Severe Clusters", "SPC.CONV", "kicker", colAmber, v.body)
 	return v
 }
 
@@ -113,10 +115,10 @@ func (v *ChaseView) Refresh(st *store.Store) {
 	if len(clusters) > 0 {
 		role = "watch"
 	}
-	addLine(v.body, fmt.Sprintf("%d ACTIVE CLUSTERS · %d SEVERE CELLS", total, alerts), role)
+	v.body.Add(statusBadge(fmt.Sprintf("%d ACTIVE CLUSTERS · %d SEVERE CELLS", total, alerts), role))
 	day1 := present.Map(present.Map(present.Map(payload["spc"])["day1"])["category"])
 	if name := present.AsString(day1["name"]); name != "" {
-		addLine(v.body, "SPC Day 1: "+name, "kicker")
+		v.body.Add(glassRow(colAmber, line("SPC Day 1: "+name, "kicker")))
 	}
 	if len(clusters) == 0 {
 		addLine(v.body, "No active storm clusters.", "ok")
@@ -124,11 +126,11 @@ func (v *ChaseView) Refresh(st *store.Store) {
 	}
 	for _, cluster := range clusters {
 		block := container.NewVBox()
-		addLine(block, present.AsString(cluster["name"]), "kicker")
-		if present.AsString(cluster["name"]) == "" {
-			clearBox(block)
-			addLine(block, "Cluster", "kicker")
+		name := present.AsString(cluster["name"])
+		if name == "" {
+			name = "Cluster"
 		}
+		addLine(block, name, "place")
 		score := "—"
 		if _, ok := cluster["score"]; ok && cluster["score"] != nil {
 			score = whole(cluster["score"])
@@ -145,7 +147,7 @@ func (v *ChaseView) Refresh(st *store.Store) {
 			btn.OnTapped = func() { v.store.ChaseToRadar(la, lo) }
 		}
 		block.Add(btn)
-		v.body.Add(block)
+		v.body.Add(consoleCard("Storm Cluster", "SPC.CELL", "alertkicker", colRed, block))
 	}
 	v.body.Refresh()
 }
@@ -159,7 +161,7 @@ type ClimateView struct {
 // NewClimateView builds the climate page.
 func NewClimateView() *ClimateView {
 	v := &ClimateView{body: container.NewVBox()}
-	v.Root = newSection("wx.climate", container.NewVBox(line("CLIMATOLOGICAL OBSERVATION ARCHIVE", "kicker"), v.body))
+	v.Root = sectionCard("wx.climate", "Climatological Observation Archive", "NOAA.NCEI", v.body)
 	return v
 }
 
@@ -174,6 +176,7 @@ func (v *ClimateView) Refresh(st *store.Store) {
 	}
 	report := present.Map(present.Map(st.Climate)["climate"])
 	if len(report) > 0 {
+		normalsBox := container.NewVBox()
 		place := present.AsString(report["station_name"])
 		if place == "" {
 			place = present.AsString(report["location"])
@@ -181,30 +184,31 @@ func (v *ClimateView) Refresh(st *store.Store) {
 		if place == "" {
 			place = present.AsString(present.Map(st.Climate)["location"])
 		}
-		addLine(v.body, strings.ToUpper(place), "kicker")
+		addLine(normalsBox, strings.ToUpper(place), "kicker")
 		if period := present.AsString(report["normals_period"]); period != "" {
-			addLine(v.body, "Normals "+period, "tag")
+			addLine(normalsBox, "Normals "+period, "tag")
 		}
 		normals := present.Map(report["today_normals"])
 		high, highOK, low, lowOK, unit := normalPair(normals, st.Units)
 		if highOK && lowOK {
-			addLine(v.body, fmt.Sprintf("Normal high %.0f%s   low %.0f%s", high, unit, low, unit), "")
+			addLine(normalsBox, fmt.Sprintf("Normal high %.0f%s   low %.0f%s", high, unit, low, unit), "")
 		} else if highOK {
-			addLine(v.body, fmt.Sprintf("Normal high %.0f%s", high, unit), "")
+			addLine(normalsBox, fmt.Sprintf("Normal high %.0f%s", high, unit), "")
 		}
 		records := present.Map(report["records"])
 		recHigh := present.Map(records["record_high"])
 		recLow := present.Map(records["record_low"])
 		if st.Units == "metric" {
-			addRecord(v.body, "Record high", recHigh["value_c"], "°C", recHigh)
-			addRecord(v.body, "Record low", recLow["value_c"], "°C", recLow)
+			addRecord(normalsBox, "Record high", recHigh["value_c"], "°C", recHigh)
+			addRecord(normalsBox, "Record low", recLow["value_c"], "°C", recLow)
 		} else {
-			addRecord(v.body, "Record high", recHigh["value_f"], "°F", recHigh)
-			addRecord(v.body, "Record low", recLow["value_f"], "°F", recLow)
+			addRecord(normalsBox, "Record high", recHigh["value_f"], "°F", recHigh)
+			addRecord(normalsBox, "Record low", recLow["value_f"], "°F", recLow)
 		}
 		if summary := present.AsString(present.Map(report["departure"])["summary"]); summary != "" {
-			addLine(v.body, summary, "watch")
+			addLine(normalsBox, summary, "watch")
 		}
+		v.body.Add(glassRow(colCyan, normalsBox))
 	}
 	history := st.History
 	days := present.Slice(present.Map(history)["days"])
@@ -239,7 +243,7 @@ func (v *ClimateView) Refresh(st *store.Store) {
 		if precip, ok := present.AsFloat(day[pKey]); ok {
 			temps = append(temps, fmt.Sprintf("%.2f %s", precip, punit))
 		}
-		addLine(v.body, strings.TrimSpace(present.AsString(day["date"])+"  "+strings.Join(temps, "  ")), "muted")
+		v.body.Add(glassRow(colCyan, line(strings.TrimSpace(present.AsString(day["date"])+"  "+strings.Join(temps, "  ")), "muted")))
 	}
 }
 
@@ -252,7 +256,7 @@ type TropicsView struct {
 // NewTropicsView builds the tropics page.
 func NewTropicsView() *TropicsView {
 	v := &TropicsView{body: container.NewVBox()}
-	v.Root = newSection("wx.tropics", container.NewVBox(line("NOAA NATIONAL HURRICANE CENTER // TROPICAL TRACKER", "kicker"), v.body))
+	v.Root = sectionCard("wx.tropics", "NOAA National Hurricane Center · Tropical Tracker", "NHC.TROPICS", v.body)
 	return v
 }
 
@@ -271,7 +275,7 @@ func (v *TropicsView) Refresh(st *store.Store) {
 	if n, ok := present.AsFloat(report["total_active"]); ok {
 		count = int(n)
 	}
-	text := "ALL BASINS QUIET // NO ACTIVE CYCLONES"
+	text := "ALL BASINS QUIET · NO ACTIVE CYCLONES"
 	role := "ok"
 	if count > 0 {
 		text = fmt.Sprintf("%d ACTIVE TROPICAL CYCLONE", count)
@@ -280,7 +284,7 @@ func (v *TropicsView) Refresh(st *store.Store) {
 		}
 		role = "watch"
 	}
-	addLine(v.body, text, role)
+	v.body.Add(statusBadge(text, role))
 	for _, item := range present.Slice(report["storms"]) {
 		storm := present.Map(item)
 		if storm == nil {
@@ -298,8 +302,11 @@ func (v *TropicsView) Refresh(st *store.Store) {
 		if name == "" {
 			name = "Storm"
 		}
-		addLine(v.body, strings.TrimSpace(fmt.Sprintf("%s  %s%s %s", name, present.AsString(storm["category_label"]), windText, present.AsString(storm["movement_compass"]))), "kicker")
-		addLine(v.body, present.AsString(storm["headline"]), "muted")
+		stormBox := container.NewVBox(
+			line(strings.TrimSpace(fmt.Sprintf("%s  %s%s %s", name, present.AsString(storm["category_label"]), windText, present.AsString(storm["movement_compass"]))), "kicker"),
+		)
+		addLine(stormBox, present.AsString(storm["headline"]), "muted")
+		v.body.Add(glassRow(colAmber, stormBox))
 	}
 	for _, item := range present.Slice(report["disturbances"]) {
 		dist := present.Map(item)
@@ -310,7 +317,7 @@ func (v *TropicsView) Refresh(st *store.Store) {
 		if name == "" {
 			name = "Disturbance"
 		}
-		addLine(v.body, fmt.Sprintf("%s  48h %s%%  7d %s%%", name, chance(dist["chance_48h"]), chance(dist["chance_7d"])), "muted")
+		v.body.Add(glassRow(colCyan, line(fmt.Sprintf("%s  48h %s%%  7d %s%%", name, chance(dist["chance_48h"]), chance(dist["chance_7d"])), "muted")))
 	}
 }
 
@@ -333,7 +340,8 @@ func NewGridView(st *store.Store) *GridView {
 	v.Value.SetPlaceHolder("City, ST or zip")
 	v.AddBtn = widget.NewButton("Add", v.Add)
 	form := container.NewBorder(nil, nil, v.Name, newSection("wx.grid.add", v.AddBtn), v.Value)
-	inner := container.NewVBox(line("PINNED LOCATIONS // COMMAND GRID", "kicker"), form, v.body)
+	addCard := consoleCard("Pinned Locations · Command Grid", "GRID.OPS", "kicker", colCyan, form)
+	inner := container.NewVBox(addCard, v.body)
 	v.Root = newSection("wx.grid", inner)
 	return v
 }
@@ -396,23 +404,30 @@ func (v *GridView) card(st *store.Store, cardData store.GridCard) fyne.CanvasObj
 	if name == "" {
 		name = cardData.LocationKey
 	}
-	addLine(box, name, "kicker")
+	addLine(box, name, "place")
 	switch {
 	case cardData.Loading:
 		addLine(box, "Loading…", "muted")
 	case cardData.Error != "":
 		addLine(box, cardData.Error, "alert")
 	case cardData.Payload != nil:
-		addLine(box, present.PipGlyph(cardData.Payload)+present.DisplayTemp(cardData.Payload, st.Units), "temp")
-		addLine(box, present.AsString(present.Conditions(cardData.Payload)["description"]), "muted")
+		cond := present.Conditions(cardData.Payload)
+		box.Add(container.NewHBox(
+			skyMark(present.AsString(cond["condition_code"])),
+			line(present.PipGlyph(cardData.Payload)+present.DisplayTemp(cardData.Payload, st.Units), "temp"),
+		))
+		addLine(box, present.AsString(cond["description"]), "muted")
 	}
 	key := cardData.LocationKey
 	if key == "" {
 		key = name
 	}
-	box.Add(widget.NewButton("Open", func() { v.store.SelectLocation(key) }))
-	box.Add(widget.NewButton("Remove", func() { v.store.RemoveFavorite(key) }))
-	return box
+	actions := container.NewHBox(
+		newActionChip("OPEN", func() { v.store.SelectLocation(key) }),
+		newActionChip("REMOVE", func() { v.store.RemoveFavorite(key) }),
+	)
+	box.Add(actions)
+	return consoleCard("Pinned Station", "GRID", "kicker", colCyan, box)
 }
 
 func orDash(text string) string {

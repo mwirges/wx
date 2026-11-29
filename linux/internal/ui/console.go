@@ -10,17 +10,20 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// Mac desk palette from WxTheme. The Fyne theme uses the same bytes.
+// Mac desk palette from WxGlassTheme. The Fyne theme uses the same bytes.
 var (
-	colChassis = color.NRGBA{R: 0x08, G: 0x12, B: 0x24, A: 0xFF}
-	colPanel   = color.NRGBA{R: 0x0C, G: 0x18, B: 0x2E, A: 0xDA}
-	colCyan    = color.NRGBA{R: 0x38, G: 0xE1, B: 0xFF, A: 0xFF}
-	colGold    = color.NRGBA{R: 0xF5, G: 0xA6, B: 0x23, A: 0xFF}
-	colAmber   = color.NRGBA{R: 0xFF, G: 0x9F, B: 0x0A, A: 0xFF}
-	colRed     = color.NRGBA{R: 0xFF, G: 0x3B, B: 0x56, A: 0xFF}
-	colGreen   = color.NRGBA{R: 0x30, G: 0xD1, B: 0x58, A: 0xFF}
-	colSilver  = color.NRGBA{R: 0xB4, G: 0xC5, B: 0xDF, A: 0xFF}
-	colText    = color.NRGBA{R: 0xF3, G: 0xF8, B: 0xFF, A: 0xFF}
+	colChassis    = color.NRGBA{R: 0x08, G: 0x12, B: 0x24, A: 0xFF}
+	colPanel      = color.NRGBA{R: 0x0C, G: 0x18, B: 0x2E, A: 0xCC}
+	colTileBG     = color.NRGBA{R: 0x08, G: 0x12, B: 0x24, A: 0xB8}
+	colCyan       = color.NRGBA{R: 0x38, G: 0xE1, B: 0xFF, A: 0xFF}
+	colPeriwinkle = color.NRGBA{R: 0x9A, G: 0xAE, B: 0xFF, A: 0xFF}
+	colGold       = color.NRGBA{R: 0xF5, G: 0xA6, B: 0x23, A: 0xFF}
+	colAmber      = color.NRGBA{R: 0xFF, G: 0x9F, B: 0x0A, A: 0xFF}
+	colRed        = color.NRGBA{R: 0xFF, G: 0x3B, B: 0x56, A: 0xFF}
+	colGreen      = color.NRGBA{R: 0x30, G: 0xD1, B: 0x58, A: 0xFF}
+	colSilver     = color.NRGBA{R: 0xB4, G: 0xC5, B: 0xDF, A: 0xFF}
+	colMuted      = color.NRGBA{R: 0x8C, G: 0xA1, B: 0xC1, A: 0xFF}
+	colText       = color.NRGBA{R: 0xF3, G: 0xF8, B: 0xFF, A: 0xFF}
 )
 
 func withAlpha(c color.Color, a uint8) color.NRGBA {
@@ -48,15 +51,23 @@ func (b bracketFrame) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	if len(objects) < 4 {
 		return
 	}
-	for _, obj := range objects[:2] {
-		obj.Move(fyne.NewPos(0, 0))
-		obj.Resize(size)
+	objects[0].Move(fyne.NewPos(0, 0))
+	objects[0].Resize(size)
+	strokeSize := fyne.NewSize(size.Width-2, size.Height-2)
+	if strokeSize.Width < 0 {
+		strokeSize.Width = 0
 	}
-	railInset := float32(16)
+	if strokeSize.Height < 0 {
+		strokeSize.Height = 0
+	}
+	objects[1].Move(fyne.NewPos(1, 1))
+	objects[1].Resize(strokeSize)
+
+	railInset := float32(20)
 	if railInset > size.Width*0.25 {
 		railInset = size.Width * 0.25
 	}
-	setLine(objects[2], railInset, 1, size.Width-railInset, 1)
+	setLine(objects[2], railInset, 2, size.Width-railInset, 2)
 
 	pad := b.inset
 	inner := fyne.NewSize(size.Width-pad*2, size.Height-pad*2)
@@ -78,19 +89,19 @@ func setLine(obj fyne.CanvasObject, x1, y1, x2, y2 float32) {
 
 func framed(accent color.Color, content fyne.CanvasObject, inset, length float32) *fyne.Container {
 	bg := canvas.NewRectangle(colPanel)
-	bg.CornerRadius = 12
+	bg.CornerRadius = 16
 	stroke := canvas.NewRectangle(color.NRGBA{})
-	stroke.StrokeColor = withAlpha(accent, 0x98)
-	stroke.StrokeWidth = 1.2
-	stroke.CornerRadius = 12
-	rail := canvas.NewLine(withAlpha(accent, 0xDF))
-	rail.StrokeWidth = 1.6
+	stroke.StrokeColor = withAlpha(accent, 0x9C)
+	stroke.StrokeWidth = 1.25
+	stroke.CornerRadius = 16
+	rail := canvas.NewLine(withAlpha(accent, 0xCC))
+	rail.StrokeWidth = 1.5
 	objs := []fyne.CanvasObject{bg, stroke, rail, content}
 	return container.New(&bracketFrame{inset: inset, length: length}, objs...)
 }
 
-// consoleCard is the Mac SNWConsoleCard: status dot, mono title, silver tag,
-// hairline, panel, corner brackets.
+// consoleCard is the Mac WxGlassCard: status dot, mono title, frosted tag pill,
+// hairline, translucent glass panel, and top horizon light-rail.
 func consoleCard(title, tag, role string, accent color.Color, body fyne.CanvasObject) *fyne.Container {
 	return consoleCardMark(title, tag, role, accent, nil, body)
 }
@@ -104,20 +115,28 @@ func consoleCardMark(title, tag, role string, accent color.Color, mark, body fyn
 	if strings.TrimSpace(title) != "" || strings.TrimSpace(tag) != "" {
 		content = container.NewBorder(cardHeader(title, tag, role, accent, mark), nil, nil, nil, body)
 	}
-	return framed(accent, container.NewPadded(content), 7, 8)
+	return framed(accent, container.NewPadded(content), 8, 8)
 }
 
 func cardHeader(title, tag, role string, accent color.Color, mark fyne.CanvasObject) fyne.CanvasObject {
 	titleLine := tight(strings.ToUpper(title), role)
 	// The tag sits in the right slot, which is only as wide as its minimum.
 	// A truncating line's minimum is one character, so the tag became "…".
-	tagLine := line(strings.ToUpper(tag), "tag")
-	tagLine.Wrapping = fyne.TextWrapOff
+	var trailing fyne.CanvasObject
+	if strings.TrimSpace(tag) != "" {
+		tagLine := line(strings.ToUpper(tag), "tag")
+		tagLine.Wrapping = fyne.TextWrapOff
+		tagBG := canvas.NewRectangle(withAlpha(accent, 0x16))
+		tagBG.CornerRadius = 8
+		tagBG.StrokeColor = withAlpha(accent, 0x42)
+		tagBG.StrokeWidth = 1
+		trailing = container.NewStack(tagBG, container.New(&insetLayout{h: 7, v: 2}, tagLine))
+	}
 	if mark == nil {
 		mark = statusDot(accent, 6)
 	}
-	row := container.NewBorder(nil, nil, mark, tagLine, titleLine)
-	return container.NewVBox(row, hairline(withAlpha(accent, 0x66)))
+	row := container.NewBorder(nil, nil, container.NewCenter(mark), trailing, titleLine)
+	return container.NewVBox(row, hairline(withAlpha(accent, 0x3A)))
 }
 
 func statusDot(c color.Color, size float32) fyne.CanvasObject {
@@ -140,24 +159,29 @@ func hairline(c color.Color) fyne.CanvasObject {
 	return container.New(&hairLayout{}, canvas.NewRectangle(c))
 }
 
-// metricTile is the Mac SNWMetricTile: silver label, value, small brackets.
+// metricTile is the Mac WxSensorCapsule: concentric nested glass pill,
+// silver label, crisp bold value, no top horizon rail.
 func metricTile(label, value string) fyne.CanvasObject {
 	inner := container.NewVBox(tight(strings.ToUpper(label), "tag"), tight(value, "tile"))
-	return framed(colCyan, container.NewPadded(inner), 3, 5)
+	return glassRow(colCyan, inner)
 }
 
-// headerPill is the Mac SNWHeaderPill: gold WX.DESK badge, title, sync time.
-func headerPill(title, subtitle fyne.CanvasObject) fyne.CanvasObject {
-	badgeText := canvas.NewText("WX.DESK", colGold)
-	badgeText.TextSize = 10
-	badgeText.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
-	badgeBG := canvas.NewRectangle(withAlpha(colGold, 0x1F))
-	badgeBG.CornerRadius = 4
-	badgeBG.StrokeColor = withAlpha(colGold, 0x59)
-	badgeBG.StrokeWidth = 1
-	badge := container.NewStack(badgeBG, container.NewPadded(container.NewHBox(statusDot(colGreen, 6), badgeText)))
-	row := container.NewBorder(nil, nil, badge, subtitle, title)
-	return framed(colCyan, container.NewPadded(row), 4, 6)
+// glassRow wraps nested rows and sensor tiles in a concentric translucent pill.
+func glassRow(accent color.Color, content fyne.CanvasObject) fyne.CanvasObject {
+	bg := canvas.NewRectangle(colTileBG)
+	bg.CornerRadius = 10
+	bg.StrokeColor = withAlpha(accent, 0x38)
+	bg.StrokeWidth = 1
+	return container.NewStack(bg, container.New(&insetLayout{h: 10, v: 6}, content))
+}
+
+// modeDock houses the 8 mode pills inside a single frosted glass capsule.
+func modeDock(content fyne.CanvasObject) fyne.CanvasObject {
+	bg := canvas.NewRectangle(withAlpha(colChassis, 0xBA))
+	bg.CornerRadius = 14
+	bg.StrokeColor = withAlpha(colCyan, 0x3C)
+	bg.StrokeWidth = 1
+	return container.NewStack(bg, container.New(&insetLayout{h: 4, v: 2}, content))
 }
 
 // modePill is one Mac mode button: equal cell, cyan wash when selected.
@@ -181,12 +205,12 @@ func (m *modePill) Tapped(*fyne.PointEvent) {
 }
 
 func (m *modePill) CreateRenderer() fyne.WidgetRenderer {
-	bg := canvas.NewRectangle(withAlpha(colChassis, 0x99))
-	bg.CornerRadius = 12
-	bg.StrokeWidth = 1
-	bg.StrokeColor = withAlpha(colCyan, 0x40)
+	bg := canvas.NewRectangle(color.NRGBA{})
+	bg.CornerRadius = 11
+	bg.StrokeWidth = 0
+	bg.StrokeColor = color.NRGBA{}
 	label := canvas.NewText(m.Text, colSilver)
-	label.TextSize = 9
+	label.TextSize = 9.5
 	label.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
 	label.Alignment = fyne.TextAlignCenter
 	return &modePillRenderer{pill: m, bg: bg, label: label}
@@ -207,20 +231,20 @@ func (r *modePillRenderer) Layout(size fyne.Size) {
 }
 
 func (r *modePillRenderer) MinSize() fyne.Size {
-	return r.label.MinSize().Add(fyne.NewSize(12, 8))
+	return r.label.MinSize().Add(fyne.NewSize(14, 8))
 }
 
 func (r *modePillRenderer) Refresh() {
 	r.label.Text = r.pill.Text
 	if r.pill.Active {
-		r.bg.FillColor = withAlpha(colCyan, 0x38)
-		r.bg.StrokeColor = colCyan
-		r.bg.StrokeWidth = 1.2
+		r.bg.FillColor = withAlpha(colCyan, 0x30)
+		r.bg.StrokeColor = withAlpha(colCyan, 0xD0)
+		r.bg.StrokeWidth = 1.1
 		r.label.Color = colText
 	} else {
-		r.bg.FillColor = withAlpha(colChassis, 0x99)
-		r.bg.StrokeColor = withAlpha(colCyan, 0x40)
-		r.bg.StrokeWidth = 1
+		r.bg.FillColor = color.NRGBA{}
+		r.bg.StrokeColor = color.NRGBA{}
+		r.bg.StrokeWidth = 0
 		r.label.Color = colSilver
 	}
 	r.bg.Refresh()
@@ -299,10 +323,10 @@ func (m *menuChip) Tapped(ev *fyne.PointEvent) {
 }
 
 func (m *menuChip) CreateRenderer() fyne.WidgetRenderer {
-	bg := canvas.NewRectangle(withAlpha(colChassis, 0xD9))
-	bg.CornerRadius = 12
+	bg := canvas.NewRectangle(withAlpha(colChassis, 0xBA))
+	bg.CornerRadius = 13
 	bg.StrokeWidth = 1
-	bg.StrokeColor = withAlpha(colCyan, 0x52)
+	bg.StrokeColor = withAlpha(colCyan, 0x4A)
 	label := canvas.NewText(m.shown(), colText)
 	label.TextSize = 10
 	label.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
@@ -368,17 +392,17 @@ func (u *unitSegment) Tapped(ev *fyne.PointEvent) {
 }
 
 func (u *unitSegment) CreateRenderer() fyne.WidgetRenderer {
-	bg := canvas.NewRectangle(withAlpha(colChassis, 0xD9))
-	bg.CornerRadius = 12
+	bg := canvas.NewRectangle(withAlpha(colChassis, 0xBA))
+	bg.CornerRadius = 13
 	bg.StrokeWidth = 1
-	bg.StrokeColor = withAlpha(colCyan, 0x52)
+	bg.StrokeColor = withAlpha(colCyan, 0x4A)
 	f := canvas.NewText("°F", colText)
 	f.TextSize = 11
 	f.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
 	c := canvas.NewText("°C", colSilver)
 	c.TextSize = 11
 	c.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
-	mark := canvas.NewRectangle(withAlpha(colCyan, 0x33))
+	mark := canvas.NewRectangle(withAlpha(colCyan, 0x36))
 	mark.CornerRadius = 10
 	return &unitRenderer{seg: u, bg: bg, mark: mark, f: f, c: c}
 }
@@ -454,10 +478,10 @@ func (a *actionChip) Tapped(*fyne.PointEvent) {
 }
 
 func (a *actionChip) CreateRenderer() fyne.WidgetRenderer {
-	bg := canvas.NewRectangle(withAlpha(colChassis, 0xD9))
-	bg.CornerRadius = 12
+	bg := canvas.NewRectangle(withAlpha(colChassis, 0xBA))
+	bg.CornerRadius = 13
 	bg.StrokeWidth = 1
-	bg.StrokeColor = withAlpha(colCyan, 0x52)
+	bg.StrokeColor = withAlpha(colCyan, 0x4A)
 	label := canvas.NewText(a.Text, colCyan)
 	label.TextSize = 10
 	label.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
@@ -507,13 +531,13 @@ func statusBadge(text, role string) fyne.CanvasObject {
 		wash, edge, ink = withAlpha(colAmber, 0x28), withAlpha(colAmber, 0x73), colAmber
 	}
 	bg := canvas.NewRectangle(wash)
-	bg.CornerRadius = 10
+	bg.CornerRadius = 12
 	bg.StrokeColor = edge
 	bg.StrokeWidth = 1
 	words := line(text, role)
 	words.Wrapping = fyne.TextWrapOff
-	row := container.NewHBox(statusDot(ink, 6), words)
-	return container.NewStack(bg, container.NewPadded(row))
+	row := container.NewHBox(container.NewCenter(statusDot(ink, 6)), words)
+	return container.NewStack(bg, container.New(&insetLayout{h: 9, v: 4}, row))
 }
 
 func layoutSpacer() fyne.CanvasObject {

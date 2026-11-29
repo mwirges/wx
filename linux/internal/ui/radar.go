@@ -79,8 +79,8 @@ func NewRadarPanel(st *store.Store, win fyne.Window) *RadarPanel {
 	p.Radius.SetSelectedIndex(radiusIndex(st.RadarRadius))
 	p.Radius.OnChanged = p.onRadius
 	p.Loop = widget.NewButton("Loop", func() { st.ToggleLoop() })
-	p.productChip = newMenuChip("PRODUCT //", p.Product, strings.ToUpper)
-	p.radiusChip = newMenuChip("SCALE //", p.Radius, scaleWord)
+	p.productChip = newMenuChip("PRODUCT:", p.Product, strings.ToUpper)
+	p.radiusChip = newMenuChip("SCALE:", p.Radius, scaleWord)
 	p.loopChip = newActionChip("LOOP", func() { st.ToggleLoop() })
 	prev := newActionChip("<", func() { st.StepFrame(-1) })
 	next := newActionChip(">", func() { st.StepFrame(1) })

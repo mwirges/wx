@@ -6,7 +6,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -44,11 +43,11 @@ type Desk struct {
 	store      *store.Store
 	pages      map[string]fyne.CanvasObject
 	modes      map[string]*modePill
-	controls   fyne.CanvasObject
 	unitsChip  *unitSegment
 	formatChip *menuChip
-	placeLine  *widget.RichText
 	syncLine   *widget.RichText
+	secText    *canvas.Text
+	atmo       *atmosphereCanvas
 	banner     *alertBanner
 	pageSlot   *fyne.Container
 	root       fyne.CanvasObject
@@ -139,6 +138,9 @@ func (d *Desk) Refresh() {
 	if d.banner != nil {
 		d.banner.paint(d.store.Payload)
 	}
+	if d.atmo != nil {
+		d.atmo.SetRegime(resolveAtmosphereRegime(d.store.Payload, d.store.Nowcast()))
+	}
 	d.bindAlertMotion()
 	text := present.StatusText(d.store.Payload, d.store.Units, d.store.MenuBarFormat, d.store.Error)
 	place := present.AsString(present.Conditions(d.store.Payload)["location"])
@@ -149,7 +151,6 @@ func (d *Desk) Refresh() {
 		place = "AUTO"
 	}
 	d.Status.SetText(strings.TrimSpace(text))
-	setRich(d.placeLine, strings.ToUpper(place))
 	setRich(d.syncLine, syncLabel(d.store))
 	if strings.TrimSpace(d.Location.Text) == "" && place != "" && place != "AUTO" {
 		d.Location.SetText(place)
@@ -210,17 +211,15 @@ func (d *Desk) build() {
 	// column, and it was painting through the city field. The chips call
 	// the same selects, which the tests still drive.
 	d.unitsChip = newUnitSegment(d.Units)
-	d.formatChip = newMenuChip("MENU BAR:", d.Format, strings.ToUpper)
-	sync := newActionChip("SYNC", func() { d.store.Refresh() })
-	tools := container.NewHBox(d.unitsChip, d.formatChip, sync)
-	controls := container.NewVBox(d.Location, tools)
+	d.formatChip = newMenuChip("TRAY:", d.Format, strings.ToUpper)
+	syncBtn := newActionChip("SYNC", func() { d.store.Refresh() })
 	d.Status = widget.NewLabel("")
+	d.Status.Alignment = fyne.TextAlignCenter
 	d.Status.Wrapping = fyne.TextWrapOff
 	d.Status.Truncation = fyne.TextTruncateEllipsis
 	d.Status.Importance = widget.LowImportance
 	d.Status.TextStyle = fyne.TextStyle{Monospace: true}
 	d.Status.SizeName = theme.SizeNameCaptionText
-	d.controls = consoleCard("Tactical Sensor Control", "SYS.01", "kicker", colCyan, container.NewVBox(controls, newSection("wx.status", d.Status)))
 
 	d.Surfaces = []*DailySurface{NewDailySurface(), NewDailySurface()}
 	d.RadarPanels = []*RadarPanel{NewRadarPanel(d.store, d.Window), NewRadarPanel(d.store, d.Window)}
@@ -249,28 +248,38 @@ func (d *Desk) build() {
 	modeBar := container.NewHScroll(container.NewGridWithColumns(8, modes...))
 	modeBar.SetMinSize(fyne.NewSize(200, 32))
 
-	d.placeLine = line("AUTO", "kicker")
-	d.placeLine.Wrapping = fyne.TextWrapOff
-	d.syncLine = line("SYNC // —", "sync")
+	brandText := canvas.NewText("WX.DESK", colGold)
+	brandText.TextSize = 10
+	brandText.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	brandBG := canvas.NewRectangle(withAlpha(colGold, 0x1A))
+	brandBG.CornerRadius = 11
+	brandBG.StrokeColor = withAlpha(colGold, 0x52)
+	brandBG.StrokeWidth = 1
+	brand := container.NewStack(brandBG, container.New(&insetLayout{h: 9, v: 4}, container.NewHBox(container.NewCenter(statusDot(colGreen, 6)), brandText)))
+
+	d.syncLine = line("SYNC · —", "sync")
 	d.syncLine.Wrapping = fyne.TextWrapOff
-	title := tight("WX.DESK · TELEMETRY", "console")
-	capBG := canvas.NewRectangle(withAlpha(colChassis, 0xB3))
-	capBG.CornerRadius = 12
+	capBG := canvas.NewRectangle(withAlpha(colChassis, 0xBA))
+	capBG.CornerRadius = 13
 	capBG.StrokeColor = withAlpha(colCyan, 0x42)
 	capBG.StrokeWidth = 1
-	capsule := container.NewStack(capBG, container.NewPadded(container.NewHBox(statusDot(colGreen, 6), d.syncLine)))
-	top := container.NewBorder(nil, nil, container.NewHBox(title, d.placeLine), capsule, layout.NewSpacer())
-	bandBG := canvas.NewRectangle(withAlpha(colChassis, 0xEC))
-	band := container.NewStack(bandBG, container.NewPadded(container.NewVBox(top, modeBar)))
+	syncCapsule := container.NewStack(capBG, container.New(&insetLayout{h: 9, v: 4}, container.NewHBox(container.NewCenter(statusDot(colGreen, 6)), d.syncLine)))
 
-	mark := canvas.NewText("NOAA.NWS SENSOR ARRAY · GRID 1KM", colSilver)
+	rightTools := container.NewHBox(syncCapsule, d.unitsChip, d.formatChip, syncBtn)
+	top := container.NewBorder(nil, nil, brand, rightTools, d.Location)
+	bandBG := canvas.NewRectangle(withAlpha(colChassis, 0xD8))
+	band := container.NewStack(bandBG, container.New(&insetLayout{h: 10, v: 4}, container.NewVBox(top, modeDock(modeBar))))
+
+	mark := canvas.NewText("NOAA.NWS SENSOR ARRAY · GRID 1KM", colMuted)
 	mark.TextSize = 10
 	mark.TextStyle = fyne.TextStyle{Monospace: true}
-	sec := canvas.NewText("SEC.01 // TACTICAL", colCyan)
-	sec.TextSize = 10
-	sec.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
-	footBG := canvas.NewRectangle(withAlpha(colChassis, 0xCC))
-	footer := container.NewStack(footBG, container.NewPadded(container.NewBorder(nil, nil, mark, sec, layout.NewSpacer())))
+	d.secText = canvas.NewText("SEC.01 · TACTICAL", colCyan)
+	d.secText.TextSize = 10
+	d.secText.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	footBG := canvas.NewRectangle(withAlpha(colChassis, 0xC8))
+	footer := container.NewStack(footBG, container.New(&insetLayout{h: 10, v: 3},
+		container.NewBorder(nil, nil, mark, d.secText, newSection("wx.status", d.Status)),
+	))
 
 	d.pageSlot = container.NewStack()
 	d.banner = newAlertBanner()
@@ -278,11 +287,13 @@ func (d *Desk) build() {
 	// The banner sits under the header hairline and above every page, the
 	// same place as AlertBannerView on the Mac desk. It is not inside the
 	// scrolling alerts card.
-	body := container.NewBorder(
-		container.NewVBox(band, hairline(withAlpha(colCyan, 0x8C)), d.banner.section),
-		container.NewVBox(hairline(withAlpha(colCyan, 0x73)), footer),
-		nil, nil, d.pageSlot,
+	chrome := container.NewBorder(
+		container.NewVBox(band, hairline(withAlpha(colCyan, 0x42)), d.banner.section),
+		container.NewVBox(hairline(withAlpha(colCyan, 0x38)), footer),
+		nil, nil, container.New(&insetLayout{h: 8, v: 4}, d.pageSlot),
 	)
+	d.atmo = newAtmosphereCanvas()
+	body := container.NewStack(d.atmo, chrome)
 	// The scroll reports a small minimum, so the frame can shrink. The body
 	// still stretches when the window is larger, and scrolls when it is not.
 	scroll := container.NewScroll(body)
@@ -325,7 +336,6 @@ func (d *Desk) showTab(tab string) {
 	}
 	d.visible = tab
 	d.markTab(tab)
-	d.placeControls(tab)
 	shown := page
 	if tab != "dual" {
 		shown = container.NewScroll(page)
@@ -339,33 +349,19 @@ func (d *Desk) markTab(tab string) {
 		pill.Active = id == tab
 		pill.Refresh()
 	}
+	if d.secText != nil {
+		d.secText.Text = "SEC.01 · " + tabTitle(tab)
+		d.secText.Refresh()
+	}
 }
 
-// placeControls keeps the sensor card on the tactical or surface column.
-// Other pages leave it mounted on the tactical column so the status line
-// stays in the tree.
-func (d *Desk) placeControls(tab string) {
-	if d.controls == nil || len(d.Surfaces) < 2 {
-		return
-	}
-	host := d.Surfaces[0].Root
-	if tab == "weather" {
-		host = d.Surfaces[1].Root
-	}
-	if len(host.Objects) > 0 && host.Objects[0] == d.controls {
-		return
-	}
-	for _, surface := range d.Surfaces {
-		kept := make([]fyne.CanvasObject, 0, len(surface.Root.Objects))
-		for _, obj := range surface.Root.Objects {
-			if obj != d.controls {
-				kept = append(kept, obj)
-			}
+func tabTitle(id string) string {
+	for _, tab := range tabOrder {
+		if tab.id == id {
+			return tab.title
 		}
-		surface.Root.Objects = kept
 	}
-	host.Objects = append([]fyne.CanvasObject{d.controls}, host.Objects...)
-	host.Refresh()
+	return "TACTICAL"
 }
 
 func (d *Desk) onFormat(label string) {
@@ -412,16 +408,16 @@ func deskFormatLabel(key string) string {
 
 func syncLabel(st *store.Store) string {
 	if st != nil && !st.LastRefreshed.IsZero() {
-		return "SYNC // " + st.LastRefreshed.Format("3:04 PM")
+		return "SYNC · " + st.LastRefreshed.Format("3:04 PM")
 	}
 	if st != nil {
 		if raw := present.AsString(present.Conditions(st.Payload)["observed_at"]); raw != "" {
 			if stamp := present.LocalStamp(raw); stamp != "" {
-				return "SYNC // " + stamp
+				return "SYNC · " + stamp
 			}
 		}
 	}
-	return "SYNC // —"
+	return "SYNC · —"
 }
 
 func formatLabels() []string {

@@ -2,6 +2,8 @@ package ui
 
 import (
 	"image"
+	"image/png"
+	"os"
 	"strings"
 	"testing"
 
@@ -97,4 +99,29 @@ func bracketIn(img *image.NRGBA, x0, y0, x1, y1 int) bool {
 		}
 	}
 	return false
+}
+
+func TestDeskRenderPreview(t *testing.T) {
+	out := os.Getenv("WX_CAPTURE_PNG")
+	if out == "" {
+		return
+	}
+	application := testApp()
+	defer application.Quit()
+	st := store.New(&fixture.Fake{}, nil, true)
+	st.Payload = fixture.Payload
+	desk := NewDesk(application, st, nil)
+	defer desk.Window.Close()
+	c := software.NewCanvas()
+	c.SetPadded(false)
+	c.SetContent(desk.Window.Content())
+	c.Resize(fyne.NewSize(1080, 760))
+	f, err := os.Create(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, c.Capture()); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -36,17 +36,23 @@ func newAlertBanner() *alertBanner {
 		extra:  bannerRich("", colorBannerOnRed, false),
 		pulse:  newPulseDot(color.White),
 	}
-	b.bg.CornerRadius = 2
+	b.bg.CornerRadius = 14
 	// The event is the border center, so it is given the leftover width and
 	// ellipsizes there. An HBox would lock it to the one-character minimum
 	// of a truncating line, which painted as "…".
 	titles := container.NewBorder(nil, nil, nil, b.expiry, b.event)
-	row := container.NewBorder(nil, nil, container.NewCenter(b.pulse), b.extra, titles)
+	cueText := canvas.NewText("Details ›", color.White)
+	cueText.TextSize = 10
+	cueText.TextStyle = fyne.TextStyle{Bold: true}
+	cueBG := canvas.NewRectangle(color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0x26})
+	cueBG.CornerRadius = 10
+	cue := container.NewStack(cueBG, container.New(&insetLayout{h: 8, v: 2}, cueText))
+	trailing := container.NewHBox(b.extra, container.NewCenter(cue))
+	row := container.NewBorder(nil, nil, container.NewCenter(b.pulse), trailing, titles)
 	body := container.New(&insetLayout{h: 14, v: 8}, row)
 	tap := newTapLayer(func(ev *fyne.PointEvent) { b.open(ev) })
 	stack := container.NewStack(b.bg, body, tap)
-	gap := container.NewGridWrap(fyne.NewSize(1, 8), canvas.NewRectangle(color.NRGBA{}))
-	b.section = newSection("wx.alert.banner", container.NewVBox(stack, gap))
+	b.section = newSection("wx.alert.banner", container.New(&insetLayout{h: 10, v: 3}, stack))
 	b.section.Hide()
 	return b
 }
@@ -130,10 +136,10 @@ func alertDetail(alert map[string]any) fyne.CanvasObject {
 		body.Add(line(field.Value, "muted"))
 	}
 	bg := canvas.NewRectangle(withAlpha(accent, 0x1A))
-	bg.CornerRadius = 6
-	bg.StrokeColor = withAlpha(accent, 0x66)
+	bg.CornerRadius = 12
+	bg.StrokeColor = withAlpha(accent, 0x58)
 	bg.StrokeWidth = 1
-	return container.NewStack(bg, container.NewPadded(body))
+	return container.NewStack(bg, container.New(&insetLayout{h: 10, v: 8}, body))
 }
 
 func bannerRich(text string, name fyne.ThemeColorName, truncate bool) *widget.RichText {
