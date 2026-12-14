@@ -1013,6 +1013,19 @@ struct PrecipIntervalDTO: Decodable, Identifiable, Sendable {
         }
         return startTime
     }
+
+    var sparkRune: Character {
+        let rate = rateInh ?? 0
+        if rate <= 0.001 { return " " }
+        if rate < 0.03 { return " " }
+        if rate < 0.08 { return "▂" }
+        if rate < 0.15 { return "▃" }
+        if rate < 0.25 { return "▄" }
+        if rate < 0.40 { return "▅" }
+        if rate < 0.60 { return "▆" }
+        if rate < 0.90 { return "▇" }
+        return "█"
+    }
 }
 
 struct NowcastDTO: Decodable, Sendable {
@@ -1496,7 +1509,7 @@ struct BriefingPayloadDTO: Decodable, Sendable {
 
 // ── Best Outdoor Activity Window DTOs ──────────────────────────────────────
 
-struct OutdoorWindowDTO: Decodable, Identifiable, Sendable {
+struct OutdoorWindowDTO: Decodable, Identifiable, Sendable, Equatable {
     var id: String { "\(startTime)-\(activity)" }
     var startTime: String
     var endTime: String

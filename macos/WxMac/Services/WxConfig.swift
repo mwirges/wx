@@ -2,6 +2,16 @@ import Darwin
 import Foundation
 import Security
 
+enum WxConfigError: LocalizedError {
+    case message(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .message(let msg): return msg
+        }
+    }
+}
+
 struct WxLocationEntry: Codable, Identifiable, Hashable, Sendable {
     var id: String { name }
     var name: String
@@ -121,7 +131,7 @@ enum WxConfig {
         do {
             return try JSONDecoder().decode(WxConfigFile.self, from: data)
         } catch {
-            throw WxCLIError.configFailed("Malformed config.json at \(configURL.path); refusing to overwrite.")
+            throw WxConfigError.message("Malformed config.json at \(configURL.path); refusing to overwrite.")
         }
     }
 
@@ -136,14 +146,14 @@ enum WxConfig {
         do {
             data = try encoder.encode(config)
         } catch {
-            throw WxCLIError.configFailed("Failed to encode config: \(error.localizedDescription)")
+            throw WxConfigError.message("Failed to encode config: \(error.localizedDescription)")
         }
         let dir = configURL.deletingLastPathComponent()
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: configURL, options: .atomic)
         } catch {
-            throw WxCLIError.configFailed("Failed to write config: \(error.localizedDescription)")
+            throw WxConfigError.message("Failed to write config: \(error.localizedDescription)")
         }
     }
 
