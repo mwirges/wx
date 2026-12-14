@@ -128,3 +128,35 @@ func TestAzimuthToCompass(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderAstroTo_SpaceWeatherAurora(t *testing.T) {
+	kp := 6.3
+	payload := &models.AstroPayload{
+		Location:     "Fort Wayne, IN",
+		Latitude:     41.08,
+		Longitude:    -85.14,
+		CalculatedAt: time.Date(2026, 9, 27, 23, 0, 0, 0, time.UTC),
+		Astronomy: &models.Astronomy{
+			SolarNoon: time.Date(2026, 9, 27, 17, 30, 0, 0, time.UTC),
+			SpaceWeather: &models.SpaceWeather{
+				KpIndex:          &kp,
+				GeomagneticScale: "G2",
+				GeomagneticLevel: 2,
+				GeomagneticText:  "moderate",
+				AuroraPossible:   true,
+				AuroraSummary:    "Aurora Possible Tonight (Kp 6.3 · G2)",
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := RenderAstroTo(&buf, payload, AstroOptions{ForcePretty: true}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{"Space Weather & Aurora", "6.3", "G2 (moderate)", "Aurora Possible Tonight"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("pretty output missing %q\n%s", want, out)
+		}
+	}
+}

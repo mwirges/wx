@@ -8,7 +8,6 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/astro"
-	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
@@ -35,6 +34,10 @@ func astroCommand() *cli.Command {
 				Aliases: []string{"j"},
 				Usage:   "force JSON output",
 			},
+			&cli.BoolFlag{
+				Name:  "no-cache",
+				Usage: "bypass the local cache",
+			},
 		},
 		Action: runAstro,
 	}
@@ -47,11 +50,9 @@ func runAstro(c *cli.Context) error {
 	cfg, cfgLoaded := loadConfigSafe()
 	trailing, pos := parseSubcommandArgs(c)
 	forceJSON := argBool(c, trailing, "json")
+	noCache := argBool(c, trailing, "no-cache")
 
-	ch, err := cache.New()
-	if err != nil {
-		ch = cache.NewNoOp()
-	}
+	ch := initCache(noCache)
 
 	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
@@ -76,6 +77,7 @@ func runAstro(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("calculating astronomical ephemeris: %w", err)
 	}
+	enrichAstroSpaceWeather(ctx, loc, ch, astronomy)
 
 	payload := &models.AstroPayload{
 		Location:     loc.DisplayName,

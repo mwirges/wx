@@ -86,6 +86,22 @@ func TestBuildArgv_NewHavenIsOneArgument(t *testing.T) {
 			`["radar","--json","--no-cache","New Haven, IN"]`,
 			[]string{"wx", "radar", "--json", "--no-cache", "New Haven, IN"},
 		},
+		{
+			`["briefing","New Haven, IN"]`,
+			[]string{"wx", "briefing", "--json", "New Haven, IN"},
+		},
+		{
+			`["window","New Haven, IN"]`,
+			[]string{"wx", "window", "--json", "New Haven, IN"},
+		},
+		{
+			`["flood","New Haven, IN"]`,
+			[]string{"wx", "flood", "--json", "New Haven, IN"},
+		},
+		{
+			`["marine","New Haven, IN"]`,
+			[]string{"wx", "marine", "--json", "New Haven, IN"},
+		},
 	}
 	for _, tc := range cases {
 		args, code, err := parseArgs(tc.in)

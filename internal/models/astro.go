@@ -37,6 +37,8 @@ type Astronomy struct {
 	MoonPhaseIcon       string   `json:"moon_phase_icon,omitempty"`       // Unicode emoji: 🌑, 🌒, 🌓, 🌔, 🌕, 🌖, 🌗, 🌘
 	MoonIlluminationPct *float64 `json:"moon_illumination_pct,omitempty"` // 0.0 - 100.0%
 	MoonAgeDays         *float64 `json:"moon_age_days,omitempty"`         // 0.0 - 29.53 days
+	// Space weather / geomagnetic aurora telemetry (NOAA SWPC)
+	SpaceWeather *SpaceWeather `json:"space_weather,omitempty"`
 }
 
 // MoonIlluminationStr returns formatted illumination like "85%".

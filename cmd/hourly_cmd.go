@@ -16,6 +16,11 @@ func hourlyCommand() *cli.Command {
 				Usage:   "zip, 'City, ST', lat,lon, or blank to use config/auto-detect",
 			},
 			&cli.StringFlag{
+				Name:    "provider",
+				Aliases: []string{"p"},
+				Usage:   "weather provider to use: nws or openmeteo (default auto-detected)",
+			},
+			&cli.StringFlag{
 				Name:    "units",
 				Aliases: []string{"u"},
 				Usage:   "temperature/wind units: imperial or metric",

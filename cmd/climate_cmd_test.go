@@ -28,7 +28,7 @@ func TestClimateCommand_Metadata(t *testing.T) {
 		}
 	}
 
-	for _, req := range []string{"location", "l", "date", "d", "units", "u", "json", "j"} {
+	for _, req := range []string{"location", "l", "date", "d", "units", "u", "json", "j", "no-cache"} {
 		if !flagNames[req] {
 			t.Errorf("missing expected flag %q", req)
 		}

@@ -29,15 +29,19 @@ import (
 	"unsafe"
 
 	"github.com/mwirges/wx/internal/airquality"
+	"github.com/mwirges/wx/internal/briefing"
 	"github.com/mwirges/wx/internal/chase"
 	"github.com/mwirges/wx/internal/climate"
 	"github.com/mwirges/wx/internal/cpc"
+	"github.com/mwirges/wx/internal/flood"
 	"github.com/mwirges/wx/internal/history"
 	"github.com/mwirges/wx/internal/location"
+	"github.com/mwirges/wx/internal/marine"
 	"github.com/mwirges/wx/internal/nowcast"
 	"github.com/mwirges/wx/internal/provider/nws"
 	"github.com/mwirges/wx/internal/provider/openmeteo"
 	"github.com/mwirges/wx/internal/sounding"
+	"github.com/mwirges/wx/internal/spacewx"
 	"github.com/mwirges/wx/internal/spc"
 	"github.com/mwirges/wx/internal/tropics"
 )
@@ -111,6 +115,11 @@ var upstreams = []upstream{
 	{"nhc", "www.nhc.noaa.gov", func() *http.Client { return httpClientOf(tropics.NewClient(nil)) }},
 	{"opengeo", "opengeo.ncep.noaa.gov", func() *http.Client { return nws.RadarHTTPClient() }},
 	{"iem", "mesonet.agron.iastate.edu", func() *http.Client { return nws.RadarHTTPClient() }},
+	{"briefing", "api.weather.gov", func() *http.Client { return httpClientOf(briefing.NewClient("")) }},
+	{"flood", "api.water.noaa.gov", func() *http.Client { return httpClientOf(flood.NewClient("")) }},
+	{"marine-coops", "api.tidesandcurrents.noaa.gov", func() *http.Client { return httpClientOf(marine.NewClient("", "")) }},
+	{"marine-ndbc", "www.ndbc.noaa.gov", func() *http.Client { return httpClientOf(marine.NewClient("", "")) }},
+	{"spacewx", "services.swpc.noaa.gov", func() *http.Client { return httpClientOf(spacewx.NewClient("")) }},
 }
 
 func TestSSLCertFileOverridesPlatformVerifier(t *testing.T) {

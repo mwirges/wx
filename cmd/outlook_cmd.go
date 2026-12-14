@@ -8,6 +8,7 @@ import (
 
 	"github.com/urfave/cli/v2"
 
+	"github.com/mwirges/wx/internal/briefing"
 	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/cpc"
 	"github.com/mwirges/wx/internal/location"
@@ -43,6 +44,10 @@ func outlookCommand() *cli.Command {
 				Name:    "all",
 				Aliases: []string{"a"},
 				Usage:   "render both CPC long-range outlooks and SPC severe convective outlooks",
+			},
+			&cli.BoolFlag{
+				Name:  "afd",
+				Usage: "include local NWS WFO Area Forecast Discussion (AFD) & Hazardous Weather Outlook (HWO)",
 			},
 			&cli.BoolFlag{
 				Name:    "json",
@@ -92,14 +97,99 @@ func outlookAction(c *cli.Context) error {
 	trailing, _ := parseSubcommandArgs(c)
 	wantAll := argBool(c, trailing, "all")
 	wantSPC := argBool(c, trailing, "spc")
+	wantCPC := argBool(c, trailing, "cpc")
+	wantAFD := argBool(c, trailing, "afd")
 
-	if wantSPC && !wantAll {
+	// Standalone --afd (without --all, --spc, or --cpc) runs the WFO briefing directly.
+	if wantAFD && !wantAll && !wantSPC && !wantCPC {
+		return runBriefing(c)
+	}
+
+	// Combined output (e.g. --all or multiple flags)
+	if wantAll || (wantAFD && (wantSPC || wantCPC)) || (wantSPC && wantCPC) {
+		return runCombinedOutlook(c, wantAll || wantSPC, wantAll || wantCPC, wantAFD)
+	}
+
+	if wantSPC {
 		return runSPC(c)
 	}
-	if wantAll {
-		return runOutlookAll(c)
-	}
 	return runCPC(c)
+}
+
+func runCombinedOutlook(c *cli.Context, includeSPC, includeCPC, includeAFD bool) error {
+	ctx, cancel, loc, ch, forceJSON, err := resolveOutlookContext(c, "SPC/CPC")
+	if err != nil {
+		return err
+	}
+	defer cancel()
+
+	var (
+		spcPayload      *models.SPCPayload
+		cpcPayload      *models.CPCPayload
+		briefingPayload *models.BriefingPayload
+	)
+	if includeSPC {
+		spcPayload, err = spc.FetchSPCOutlooks(ctx, loc, ch)
+		if err != nil {
+			return fmt.Errorf("fetching SPC outlooks: %w", err)
+		}
+	}
+	if includeCPC {
+		cpcPayload, err = cpc.NewClient().FetchOutlooks(ctx, loc, ch)
+		if err != nil {
+			return fmt.Errorf("fetching CPC outlooks: %w", err)
+		}
+	}
+	if includeAFD {
+		briefingPayload, err = briefing.Fetch(ctx, loc.Lat, loc.Lon, loc.DisplayName, ch, briefing.Options{
+			IncludeAFD: true,
+			IncludeHWO: true,
+		})
+		if err != nil {
+			return fmt.Errorf("fetching WFO briefing: %w", err)
+		}
+	}
+
+	w := commandWriter(c)
+	if forceJSON || !writerIsTTY(w) {
+		combined := struct {
+			Location string                  `json:"location,omitempty"`
+			SPC      *models.SPCPayload      `json:"spc,omitempty"`
+			CPC      *models.CPCPayload      `json:"cpc,omitempty"`
+			Briefing *models.BriefingPayload `json:"briefing,omitempty"`
+		}{
+			Location: loc.DisplayName,
+			SPC:      spcPayload,
+			CPC:      cpcPayload,
+			Briefing: briefingPayload,
+		}
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(combined)
+	}
+
+	if spcPayload != nil {
+		if err := output.RenderSPCTo(w, spcPayload, output.SPCOptions{ForcePretty: true}); err != nil {
+			return err
+		}
+	}
+	if cpcPayload != nil {
+		if spcPayload != nil {
+			fmt.Fprintln(w)
+		}
+		if err := output.RenderCPCTo(w, cpcPayload, output.CPCOptions{ForcePretty: true}); err != nil {
+			return err
+		}
+	}
+	if briefingPayload != nil {
+		if spcPayload != nil || cpcPayload != nil {
+			fmt.Fprintln(w)
+		}
+		if err := output.RenderBriefingTo(w, briefingPayload, output.BriefingOptions{ForcePretty: true}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func resolveOutlookContext(c *cli.Context, kind string) (context.Context, context.CancelFunc, location.Location, *cache.Cache, bool, error) {

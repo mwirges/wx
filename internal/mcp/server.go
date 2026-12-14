@@ -100,6 +100,8 @@ type Server struct {
 	// sliceE replaces live climate, sounding, outlook, and SPC fetches.
 	// Nil uses the CLI fetch path. The byte cap still applies.
 	sliceE sliceEFunc
+	// parity replaces live parity tool fetches in tests.
+	parity parityFunc
 }
 
 // ResolveListenPort picks the listen port. An explicit flag, including an
@@ -158,6 +160,7 @@ func New(opts Options) (*Server, error) {
 		Description: "Return this wx MCP server's version, loopback bind, port, enabled flag, and configured default location.",
 	}, s.serverInfo)
 	s.addWeatherTools()
+	s.addParityTools()
 	return s, nil
 }
 

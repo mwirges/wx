@@ -212,6 +212,31 @@ func RenderAstroTo(w io.Writer, payload *models.AstroPayload, opts AstroOptions)
 	renderLunarCycleMeter(w, a.MoonAgeDays)
 	fmt.Fprintln(w)
 
+	if sw := a.SpaceWeather; sw != nil {
+		fmt.Fprintln(w, styleAstroHeader.Render("Space Weather & Aurora (NOAA SWPC)"))
+		kpStr := "—"
+		if sw.KpIndex != nil {
+			kpStr = fmt.Sprintf("%.1f", *sw.KpIndex)
+		}
+		scaleStr := sw.GeomagneticScale
+		if scaleStr == "" {
+			scaleStr = "G0"
+		}
+		if sw.GeomagneticText != "" {
+			scaleStr += " (" + sw.GeomagneticText + ")"
+		}
+		fmt.Fprintf(w, "  %s  %s    %s  %s\n",
+			styleAstroLabel.Render("Kp-Index:"), styleAstroVal.Render(kpStr),
+			styleAstroLabel.Render("Geomagnetic Scale:"), styleAstroVal.Render(scaleStr),
+		)
+		if sw.AuroraPossible {
+			fmt.Fprintf(w, "  %s\n", styleAstroGold.Render("✨ "+sw.AuroraSummary))
+		} else if sw.AuroraSummary != "" {
+			fmt.Fprintf(w, "  %s\n", styleAstroDesc.Render(sw.AuroraSummary))
+		}
+		fmt.Fprintln(w)
+	}
+
 	// Attribution footer
 	fmt.Fprintf(w, "  %s %s\n", styleAstroSub.Render("Algorithm:"),
 		styleAstroSub.Render("NOAA Solar Calculations & Meeus Astronomical Algorithms · 100% Offline"))

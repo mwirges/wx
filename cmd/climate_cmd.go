@@ -7,7 +7,6 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/climate"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
@@ -41,6 +40,10 @@ func climateCommand() *cli.Command {
 				Aliases: []string{"j"},
 				Usage:   "force JSON output",
 			},
+			&cli.BoolFlag{
+				Name:  "no-cache",
+				Usage: "bypass the local cache",
+			},
 		},
 		Action: runClimate,
 	}
@@ -53,11 +56,9 @@ func runClimate(c *cli.Context) error {
 	cfg, cfgLoaded := loadConfigSafe()
 	trailing, pos := parseSubcommandArgs(c)
 	forceJSON := argBool(c, trailing, "json")
+	noCache := argBool(c, trailing, "no-cache")
 
-	ch, err := cache.New()
-	if err != nil {
-		ch = cache.NewNoOp()
-	}
+	ch := initCache(noCache)
 
 	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
