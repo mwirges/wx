@@ -22,6 +22,12 @@ func TestRoundTripPreservesUnknownKeys(t *testing.T) {
 	if err := p.SetMenuBarFormat("tactical"); err != nil {
 		t.Fatal(err)
 	}
+	if err := p.SetNotifications(true); err != nil {
+		t.Fatal(err)
+	}
+	if !p.NotificationsEnabled() {
+		t.Fatal("expected notifications enabled")
+	}
 	if err := p.AddFavorite("Home", "Fort Wayne, IN"); err != nil {
 		t.Fatal(err)
 	}

@@ -55,6 +55,18 @@ func TestRadarAndExportArgsUseCLIWriters(t *testing.T) {
 	if climate[0] != "climate" || climate[1] != "--json" {
 		t.Fatalf("climate args %v", climate)
 	}
+	briefing := BriefingArgs("Home")
+	if !same(briefing, []string{"briefing", "--json", "--location", "Home"}) {
+		t.Fatalf("briefing args %v", briefing)
+	}
+	sounding := SoundingArgs("Home", "metric", "KIWX")
+	if !same(sounding, []string{"sounding", "--json", "--station", "KIWX", "--location", "Home", "--units", "metric"}) {
+		t.Fatalf("sounding args %v", sounding)
+	}
+	window := WindowArgs("Home", "imperial", "run")
+	if !same(window, []string{"window", "--json", "--activity", "run", "--location", "Home", "--units", "imperial"}) {
+		t.Fatalf("window args %v", window)
+	}
 }
 
 func TestDecodeWeatherJSONFromStub(t *testing.T) {

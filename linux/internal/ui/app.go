@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"context"
+	"fmt"
+	"os/exec"
 	"sync"
 	"time"
 
@@ -30,7 +33,22 @@ type Shell struct {
 func NewShell(app fyne.App, backend store.Backend, prefs store.Preferences) *Shell {
 	st := store.New(backend, prefs, false)
 	st.Deliver = func(fn func()) { fyne.Do(fn) }
+	st.Notify = sendDesktopNotification
 	return &Shell{App: app, Store: st}
+}
+
+func sendDesktopNotification(title, body, urgency string) {
+	if _, err := exec.LookPath("notify-send"); err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	args := []string{"-a", "wx"}
+	if urgency != "" {
+		args = append(args, "-u", urgency)
+	}
+	args = append(args, "-i", "wx", title, body)
+	_ = exec.CommandContext(ctx, "notify-send", args...).Run()
 }
 
 // Start installs the tray, starts refresh timers, and optionally opens the desk.
@@ -58,7 +76,7 @@ func (s *Shell) ShowDesk() {
 	} else {
 		s.Desk = NewDesk(s.App, s.Store, s.forget)
 	}
-	if s.Store.DeskOpen && store.RadarTabs[s.Store.Tab] && len(s.Store.RadarFrames) == 0 && !s.Store.RadarLoading {
+	if s.Store.NeedsRadarFetch() {
 		s.Store.RefreshRadar()
 	}
 }
@@ -72,7 +90,7 @@ func (s *Shell) Quit() {
 			win.Close()
 		}
 	}
-	s.Store.DeskOpen = false
+	s.Store.CloseDesk()
 	s.stopLoop()
 	if s.stop != nil {
 		s.stopOnce.Do(func() { close(s.stop) })
@@ -89,8 +107,11 @@ func (s *Shell) forget() {
 }
 
 func (s *Shell) onStore(topic string) {
-	if s.Tray != nil {
-		s.Tray.Sync()
+	switch topic {
+	case "weather", "format", "favorites", "grid", "location", "units":
+		if s.Tray != nil {
+			s.Tray.Sync()
+		}
 	}
 	if topic == "loop" || topic == "radar" || topic == "desk-closed" {
 		s.syncLoop()
@@ -106,13 +127,7 @@ func (s *Shell) handleTray(action, target string) {
 	case "quit":
 		s.Quit()
 	case "refresh":
-		s.Store.Refresh()
-		if s.Store.DeskOpen {
-			s.Store.RefreshDeskExtras()
-			if store.RadarTabs[s.Store.Tab] {
-				s.Store.RefreshRadar()
-			}
-		}
+		s.Store.RefreshActiveSurface()
 	case "format":
 		if target != "" {
 			s.Store.SetMenuBarFormat(target)
@@ -131,18 +146,19 @@ func (s *Shell) handleTray(action, target string) {
 }
 
 func (s *Shell) snapshot() tray.Snapshot {
-	cond := present.Conditions(s.Store.Payload)
+	snap := s.Store.TrayStateSnapshot()
+	cond := present.Conditions(snap.Payload)
 	location := present.AsString(cond["location"])
 	if location == "" {
-		location = s.Store.Location
+		location = snap.Location
 	}
 	var favorites []map[string]any
-	for _, fav := range s.Store.Favorites {
+	for _, fav := range snap.Favorites {
 		favorites = append(favorites, map[string]any{"name": fav.Name, "value": fav.Value})
 	}
 	var cards []map[string]string
-	if len(s.Store.GridCards) > 0 {
-		for _, card := range s.Store.GridCards {
+	if len(snap.GridCards) > 0 {
+		for _, card := range snap.GridCards {
 			name := card.DisplayName
 			if name == "" {
 				continue
@@ -151,17 +167,25 @@ func (s *Shell) snapshot() tray.Snapshot {
 			if target == "" {
 				target = name
 			}
-			cards = append(cards, map[string]string{"label": name, "target": target})
+			label := name
+			if card.Payload != nil {
+				temp := present.DisplayTemp(card.Payload, snap.Units)
+				pip := present.PipGlyph(card.Payload)
+				label = fmt.Sprintf("%s%s (%s)", pip, name, temp)
+			} else if card.Loading {
+				label = name + " (…)"
+			}
+			cards = append(cards, map[string]string{"label": label, "target": target})
 		}
 		if len(cards) == 0 {
 			cards = nil
 		}
 	}
 	return tray.Snapshot{
-		Payload:   s.Store.Payload,
-		Units:     s.Store.Units,
-		Format:    s.Store.MenuBarFormat,
-		Error:     s.Store.Error,
+		Payload:   snap.Payload,
+		Units:     snap.Units,
+		Format:    snap.MenuBarFormat,
+		Error:     snap.Error,
 		Location:  location,
 		Favorites: favorites,
 		Cards:     cards,
@@ -184,7 +208,7 @@ func (s *Shell) tick(every time.Duration, fn func()) {
 func (s *Shell) syncLoop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	want := s.Store.LoopPlaying && s.Store.DeskOpen && len(s.Store.RadarFrames) > 1
+	want := s.Store.ShouldLoop()
 	if want && s.loopStop == nil {
 		stop := make(chan struct{})
 		s.loopStop = stop
@@ -206,7 +230,7 @@ func (s *Shell) loop(stop chan struct{}) {
 			return
 		case <-ticker.C:
 			fyne.Do(func() {
-				if !s.Store.LoopPlaying || !s.Store.DeskOpen {
+				if !s.Store.ShouldLoop() {
 					s.syncLoop()
 					return
 				}

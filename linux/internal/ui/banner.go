@@ -115,7 +115,7 @@ func (b *alertBanner) open(ev *fyne.PointEvent) {
 	scroll := container.NewVScroll(box)
 	scroll.SetMinSize(fyne.NewSize(440, 420))
 	pop := widget.NewPopUp(scroll, c)
-	pop.ShowAtPosition(ev.AbsolutePosition)
+	pop.ShowAtPosition(clampPopupPos(ev.AbsolutePosition, pop.MinSize(), c.Size()))
 }
 
 func alertDetail(alert map[string]any) fyne.CanvasObject {

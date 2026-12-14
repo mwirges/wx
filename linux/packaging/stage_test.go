@@ -46,7 +46,11 @@ func TestStageInstallsDeskAndIcon(t *testing.T) {
 		t.Fatalf("metainfo %s", info)
 	}
 	control := string(mustRead(t, filepath.Join(dest, "DEBIAN", "control")))
-	for _, want := range []string{"Package: wx", "Version: 1.2.3", "Architecture: amd64", "libgl1"} {
+	for _, want := range []string{
+		"Package: wx", "Version: 1.2.3", "Architecture: amd64",
+		"libgl1", "libffi8 | libffi7", "libx11-6", "libxrandr2",
+		"libxcursor1", "libxi6", "libxinerama1", "x11-xserver-utils",
+	} {
 		if !strings.Contains(control, want) {
 			t.Fatalf("control missing %s\n%s", want, control)
 		}

@@ -80,6 +80,48 @@ func TestTrayLabelAndIcon(t *testing.T) {
 	if icon.Value() != "" {
 		t.Fatalf("compact icon %v", icon.Value())
 	}
+
+	// Hazard overlay & attention icon on warning payload.
+	status, _ := tr.property(itemIface, "Status")
+	if status.Value() != "NeedsAttention" {
+		t.Fatalf("warning status %v", status.Value())
+	}
+	overlayName, _ := tr.property(itemIface, "OverlayIconName")
+	if overlayName.Value() != "emblem-important" {
+		t.Fatalf("overlay icon %v", overlayName.Value())
+	}
+	attnName, _ := tr.property(itemIface, "AttentionIconName")
+	if attnName.Value() != "dialog-warning" {
+		t.Fatalf("attention icon %v", attnName.Value())
+	}
+	overlayPix, _ := tr.property(itemIface, "OverlayIconPixmap")
+	if pixes, ok := overlayPix.Value().([]Pixmap); !ok || len(pixes) != 1 {
+		t.Fatalf("overlay pixmap %#v", overlayPix.Value())
+	}
+
+	// Quiet payload clears hazard overlay/attention icons.
+	quiet := New(func() Snapshot {
+		return Snapshot{Payload: fixture.Quiet, Units: "imperial", Format: "standard"}
+	}, nil)
+	if st, _ := quiet.property(itemIface, "Status"); st.Value() != "Active" {
+		t.Fatalf("quiet status %v", st.Value())
+	}
+	if ov, _ := quiet.property(itemIface, "OverlayIconName"); ov.Value() != "" {
+		t.Fatalf("quiet overlay %v", ov.Value())
+	}
+
+	// GetGroupProperties returns requested node properties.
+	m := &menuObj{tray: tr}
+	rows, derr := m.GetGroupProperties([]int32{0, 1, 999}, []string{"label", "enabled"})
+	if derr != nil {
+		t.Fatalf("GetGroupProperties err %v", derr)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 rows (skipping missing id 999), got %d", len(rows))
+	}
+	if rows[1].Props["label"].Value() == "" {
+		t.Fatalf("expected label on row 1, got %#v", rows[1].Props)
+	}
 }
 
 func TestMissingHostDoesNotBlock(t *testing.T) {

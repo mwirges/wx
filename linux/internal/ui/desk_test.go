@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/driver/software"
 	"fyne.io/fyne/v2/test"
 
@@ -34,11 +36,10 @@ func TestDeskMinimumIsSmallerThanTheOpenFrame(t *testing.T) {
 	st.Payload = fixture.Payload
 	desk := NewDesk(application, st, nil)
 	defer desk.Window.Close()
-	scroll, ok := desk.Window.Content().(*container.Scroll)
-	if !ok {
-		t.Fatalf("window content %T is not a scroll", desk.Window.Content())
+	if _, isScroll := desk.Window.Content().(*container.Scroll); isScroll {
+		t.Fatal("window content must not wrap toolbar/footer in an outer scroll")
 	}
-	min := scroll.MinSize()
+	min := desk.Window.Content().MinSize()
 	if min.Width > deskMinSize.Width+8 || min.Height > deskMinSize.Height+8 {
 		t.Fatalf("window minimum %v exceeds %v", min, deskMinSize)
 	}
@@ -51,9 +52,8 @@ func TestDeskMinimumIsSmallerThanTheOpenFrame(t *testing.T) {
 	if deskOpenSize.Width < min.Width || deskOpenSize.Height < min.Height {
 		t.Fatalf("open size %v is below minimum %v", deskOpenSize, min)
 	}
-	// The first frame should show the whole chrome. Scrolling is for when
-	// the window is dragged below the body's own size.
-	body := scroll.Content.MinSize()
+	// Toolbar and footer must fit inside deskOpenSize without clipping.
+	body := desk.chrome.MinSize()
 	if deskOpenSize.Width < body.Width || deskOpenSize.Height < body.Height {
 		t.Fatalf("open size %v clips the desk %v", deskOpenSize, body)
 	}
@@ -513,22 +513,6 @@ func TestOutlookChaseClimateTropicsAndGridRenderCLIJSON(t *testing.T) {
 	if button == nil {
 		t.Fatal("missing chase button")
 	}
-	button.OnTapped()
-	if st.Tab != "radar" || st.RadarRadius != 250 || st.Location != "41.1000,-85.1400" {
-		t.Fatalf("tab %s radius %v location %s", st.Tab, st.RadarRadius, st.Location)
-	}
-	if desk.Visible() != "radar" {
-		t.Fatalf("visible %s", desk.Visible())
-	}
-	found := false
-	for _, call := range backend.Calls {
-		if call[0] == "radar" && call[3] == 250.0 {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("calls %#v", backend.Calls)
-	}
 
 	climate := desk.SectionText("wx.climate")
 	for _, want := range []string{"FORT WAYNE INTL", "Normal high 68°F", "Record high 92°F", "+5.2°F Above Normal", "2026-10-03", "H 70°F"} {
@@ -552,6 +536,28 @@ func TestOutlookChaseClimateTropicsAndGridRenderCLIJSON(t *testing.T) {
 	if !contains(climate, "Normal high 20°C") || !contains(climate, "2.50 mm") {
 		t.Fatalf("metric climate %q", climate)
 	}
+
+	button.OnTapped()
+	if st.Tab != "radar" || st.RadarRadius != 250 || st.Location != "41.1000,-85.1400" {
+		t.Fatalf("tab %s radius %v location %s", st.Tab, st.RadarRadius, st.Location)
+	}
+	if desk.Location.Text != "41.1000,-85.1400" {
+		t.Fatalf("location entry did not update on chase: %q", desk.Location.Text)
+	}
+	if desk.Visible() != "radar" {
+		t.Fatalf("visible %s", desk.Visible())
+	}
+	found := false
+	for _, call := range backend.Calls {
+		if call[0] == "radar" && call[3] == 250.0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("calls %#v", backend.Calls)
+	}
+	st.Units = "imperial"
+	desk.Grid.Refresh(st)
 	grid := desk.SectionText("wx.grid")
 	if !contains(grid, "Home") || !contains(grid, "72°") {
 		t.Fatalf("grid %q", grid)
@@ -738,6 +744,8 @@ func originOf(root, target fyne.CanvasObject) (fyne.Position, bool) {
 			visit(w.split, at)
 		case *chipSlot:
 			visit(w.body, at)
+		case *minClamp:
+			visit(w.content, at)
 		}
 	}
 	visit(root, fyne.NewPos(0, 0))
@@ -746,4 +754,279 @@ func originOf(root, target fyne.CanvasObject) (fyne.Position, bool) {
 
 func contains(text, needle string) bool {
 	return strings.Contains(text, needle)
+}
+
+func TestFreshnessPillRefreshAndErrorWithStaleConditions(t *testing.T) {
+	application := testApp()
+	defer application.Quit()
+	backend := &fixture.Fake{}
+	st := store.New(backend, nil, true)
+	st.Payload = fixture.Payload
+	st.LastRefreshed = time.Now().Add(-2 * time.Minute)
+	desk := NewDesk(application, st, nil)
+	defer desk.Window.Close()
+
+	fresh := desk.SectionText("wx.freshness")
+	if !contains(fresh, "2m ago") {
+		t.Fatalf("freshness %q missing 2m ago", fresh)
+	}
+	if got := color.NRGBAModel.Convert(desk.freshDot.FillColor).(color.NRGBA); got != colGreen {
+		t.Fatalf("fresh dot color %v, want %v", got, colGreen)
+	}
+
+	// Stale conditions + error surfaces error in both freshness pill and observation.
+	st.Error = "upstream timeout"
+	desk.onStore("weather")
+	fresh = desk.SectionText("wx.freshness")
+	if !contains(fresh, "Error") {
+		t.Fatalf("error freshness %q", fresh)
+	}
+	if got := color.NRGBAModel.Convert(desk.freshDot.FillColor).(color.NRGBA); got != colRed {
+		t.Fatalf("error dot color %v, want %v", got, colRed)
+	}
+	obs := desk.SectionText("wx.observation")
+	if !contains(obs, "upstream timeout") || !contains(obs, "FORT WAYNE, IN") {
+		t.Fatalf("stale observation with error %q", obs)
+	}
+
+	// Refresh button and Ctrl+R / F5 call RefreshActiveSurface.
+	beforeCalls := len(backend.Names())
+	desk.RefreshBtn.OnTapped()
+	if len(backend.Names()) <= beforeCalls {
+		t.Fatal("RefreshBtn did not fetch")
+	}
+	beforeCalls = len(backend.Names())
+	if sh, ok := desk.Window.Canvas().(interface{ TypedShortcut(fyne.Shortcut) }); ok {
+		sh.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
+		if len(backend.Names()) <= beforeCalls {
+			t.Fatal("Ctrl+R did not refresh active surface")
+		}
+	}
+	beforeCalls = len(backend.Names())
+	if onKey := desk.Window.Canvas().OnTypedKey(); onKey != nil {
+		onKey(&fyne.KeyEvent{Name: fyne.KeyF5})
+	}
+	if len(backend.Names()) <= beforeCalls {
+		t.Fatal("F5 did not refresh active surface")
+	}
+}
+
+func TestDeskParityCardsAndEnrichments(t *testing.T) {
+	application := testApp()
+	defer application.Quit()
+	st := store.New(&fixture.Fake{}, nil, true)
+	st.Payload = map[string]any{
+		"conditions": map[string]any{
+			"station":        "KFWA",
+			"observed_at":    "2026-10-04T15:00:00Z",
+			"location":       "Fort Wayne, IN",
+			"description":    "Partly Cloudy",
+			"condition_code": "partly-cloudy-day",
+			"temperature_f":  72.0,
+			"temperature_c":  22.2,
+			"dew_point_f":    58.0,
+			"dew_point_c":    14.4,
+			"wind_mph":       12.0,
+			"wind_kph":       19.3,
+			"wind_gust_mph":  24.0,
+			"wind_gust_kph":  38.6,
+			"wind_direction": "NW",
+			"humidity_pct":   60.0,
+		},
+		"astronomy": map[string]any{
+			"sunrise":               "2026-10-04T11:30:00Z",
+			"sunset":                "2026-10-04T23:10:00Z",
+			"solar_noon":            "2026-10-04T17:20:00Z",
+			"day_length":            "11h 40m",
+			"solar_elevation_deg":   34.5,
+			"solar_azimuth_deg":     185.0,
+			"current_period":        "Day",
+			"moon_phase":            "Waxing Gibbous",
+			"moon_illumination_pct": 78.0,
+			"moon_age_days":         10.2,
+		},
+		"air_quality": map[string]any{
+			"aqi":             112.0,
+			"category":        "Unhealthy for Sensitive Groups",
+			"uv_index":        6.5,
+			"uv_category":     "High",
+			"pm2_5":           40.2,
+			"pm10":            55.0,
+			"ozone":           95.0,
+			"smoke_advisory":  "Elevated PM2.5 smoke particulates active.",
+			"health_advisory": "Sensitive groups should reduce exertion.",
+		},
+		"outdoor_window": map[string]any{
+			"start_time":         "2026-10-04T18:00:00Z",
+			"end_time":           "2026-10-04T19:30:00Z",
+			"duration_minutes":   90.0,
+			"activity":           "general",
+			"score":              86.0,
+			"rating":             "Excellent",
+			"temperature_f":      71.0,
+			"wind_mph":           8.0,
+			"precip_probability": 5.0,
+			"is_golden_hour":     true,
+			"summary":            "Comfortable temps and light winds.",
+			"reasons":            []any{"Dry window", "Low humidity"},
+		},
+	}
+	st.Briefing = map[string]any{
+		"location": "Fort Wayne, IN",
+		"wfo":      "IWX",
+		"afd": map[string]any{
+			"wfo":          "IWX",
+			"key_messages": "Quiet mid-week pattern.",
+			"synopsis":     "High pressure builds across the Great Lakes.",
+			"forecaster":   "NWS IWX",
+		},
+		"hwo": map[string]any{
+			"no_hazards": true,
+		},
+	}
+	st.Chase = map[string]any{
+		"total_clusters": 0.0,
+		"total_alerts":   0.0,
+		"clusters":       []any{},
+		"spc": map[string]any{
+			"day1": map[string]any{"category": map[string]any{"name": "Slight Risk"}, "tornado_prob": "5%", "tornado_sig": true},
+			"day2": map[string]any{"category": map[string]any{"name": "Marginal Risk"}, "hail_prob": "15%"},
+			"day3": map[string]any{"category": map[string]any{"name": "Marginal Risk"}, "severe_prob": "5%"},
+			"active_mcds": []any{
+				map[string]any{"name": "MD 1042", "title": "MD 1042 Concerning Severe Potential", "concerning": "Severe thunderstorm watch likely", "watch_probability": "80%"},
+			},
+			"active_watches": []any{
+				map[string]any{"type": "Severe Thunderstorm Watch", "watch_number": 412.0, "headline": "Severe Thunderstorm Watch #412"},
+			},
+		},
+	}
+	st.Sounding = map[string]any{
+		"sounding": map[string]any{
+			"station_id":   "KILX",
+			"station_name": "Lincoln, IL",
+			"provider":     "NOAA/RAP",
+			"indices": map[string]any{
+				"sbcape_jkg":          2100.0,
+				"mlcape_jkg":          1650.0,
+				"bulk_shear_0_6km_kt": 45.0,
+				"convective_risk":     "Moderate Instability",
+			},
+		},
+	}
+	st.Climate = map[string]any{
+		"climate": map[string]any{
+			"station_name": "Fort Wayne Intl",
+			"today_normals": map[string]any{
+				"normal_high_f": 68.0, "normal_low_f": 46.0, "normal_mean_f": 57.0,
+			},
+			"records": map[string]any{
+				"record_high":  map[string]any{"value_f": 92.0, "years": []any{1954.0}},
+				"record_low":   map[string]any{"value_f": 28.0, "years": []any{1981.0}},
+				"coldest_high": map[string]any{"value_f": 41.0, "years": []any{1974.0}},
+				"warmest_low":  map[string]any{"value_f": 69.0, "years": []any{2007.0}},
+			},
+			"monthly_normals": map[string]any{
+				"month_name": "October", "normal_avg_high_f": 64.0, "normal_avg_low_f": 43.0, "normal_total_precip_in": 2.95,
+			},
+		},
+	}
+	st.Tropics = map[string]any{
+		"tropics": map[string]any{
+			"total_active": 1.0,
+			"storms": []any{
+				map[string]any{
+					"name": "Milton", "category_label": "Category 3", "wind_speed_mph": 120.0,
+					"pressure_mb": 948.0, "pressure_inhg": 27.99, "proximity_text": "210 mi SW of Tampa",
+					"latitude": 25.5, "longitude": -84.2, "public_advisory_url": "https://nhc.noaa.gov/adv",
+				},
+			},
+		},
+	}
+
+	desk := NewDesk(application, st, nil)
+	defer desk.Window.Close()
+
+	obs := desk.SectionText("wx.observation")
+	for _, want := range []string{"DEW POINT", "58°", "WIND GUST", "24 mph"} {
+		if !contains(obs, want) {
+			t.Fatalf("obs %q missing %q", obs, want)
+		}
+	}
+	ephem := desk.SectionText("wx.ephemeris")
+	for _, want := range []string{"+34.5°", "11h 40m", "Waxing Gibbous", "78% illuminated"} {
+		if !contains(ephem, want) {
+			t.Fatalf("ephem %q missing %q", ephem, want)
+		}
+	}
+	aqi := desk.SectionText("wx.aqi")
+	for _, want := range []string{"112 / 500", "UV 6.5", "WILDFIRE SMOKE", "PM2.5", "40.2"} {
+		if !contains(aqi, want) {
+			t.Fatalf("aqi %q missing %q", aqi, want)
+		}
+	}
+	win := desk.SectionText("wx.window")
+	for _, want := range []string{"86/100", "EXCELLENT", "GOLDEN HOUR", "Comfortable temps"} {
+		if !contains(win, want) {
+			t.Fatalf("window %q missing %q", win, want)
+		}
+	}
+	briefing := desk.SectionText("wx.briefing")
+	for _, want := range []string{"WFO IWX", "Quiet mid-week pattern.", "No hazardous weather"} {
+		if !contains(briefing, want) {
+			t.Fatalf("briefing %q missing %q", briefing, want)
+		}
+	}
+	chase := desk.SectionText("wx.chase")
+	for _, want := range []string{"SPC Day 2: Marginal Risk", "SPC Day 3: Marginal Risk", "MD 1042", "Severe Thunderstorm Watch #412", "KILX", "2100 J/kg", "45 kt"} {
+		if !contains(chase, want) {
+			t.Fatalf("chase %q missing %q", chase, want)
+		}
+	}
+	climate := desk.SectionText("wx.climate")
+	for _, want := range []string{"Coldest high 41°F", "Warmest low 69°F", "October Normals"} {
+		if !contains(climate, want) {
+			t.Fatalf("climate %q missing %q", climate, want)
+		}
+	}
+	tropics := desk.SectionText("wx.tropics")
+	for _, want := range []string{"948 mb", "210 mi SW of Tampa", "Open on radar", "Advisory"} {
+		if !contains(tropics, want) {
+			t.Fatalf("tropics %q missing %q", tropics, want)
+		}
+	}
+}
+
+func TestRadarTopicUpdateAndLegendControls(t *testing.T) {
+	application := testApp()
+	defer application.Quit()
+	st := store.New(&fixture.Fake{}, nil, true)
+	png1 := solidPNG(t, 20, 20, color.NRGBA{R: 255, A: 255})
+	png2 := solidPNG(t, 20, 20, color.NRGBA{G: 255, A: 255})
+	st.RadarFrames = []store.Frame{
+		{ValidTime: "2026-10-04T14:50:00Z", PNG: png1, Label: "F1"},
+		{ValidTime: "2026-10-04T15:00:00Z", PNG: png2, Label: "LIVE", Live: true},
+	}
+	st.FrameIndex = 0
+	desk := NewDesk(application, st, nil)
+	defer desk.Window.Close()
+
+	radarText := desk.SectionText("wx.radar")
+	if !contains(radarText, "dBZ") || desk.RadarPanels[0].liveChip.Text != "LIVE" {
+		t.Fatalf("radar controls/legend missing: text=%q live=%q", radarText, desk.RadarPanels[0].liveChip.Text)
+	}
+	if desk.RadarPanels[0].Frame.Text != "F1" || desk.RadarPanels[0].Timestamp.Text == "" {
+		t.Fatalf("frame %q timestamp %q", desk.RadarPanels[0].Frame.Text, desk.RadarPanels[0].Timestamp.Text)
+	}
+
+	// JumpToLive switches to last frame via liveChip tap.
+	desk.RadarPanels[0].liveChip.Tapped(&fyne.PointEvent{})
+	if st.FrameIndex != 1 || desk.RadarPanels[0].Frame.Text != "LIVE" {
+		t.Fatalf("jump to live failed: idx=%d label=%q", st.FrameIndex, desk.RadarPanels[0].Frame.Text)
+	}
+
+	// Popup clamp stays inside canvas bounds.
+	pos := clampPopupPos(fyne.NewPos(920, 740), fyne.NewSize(180, 200), fyne.NewSize(940, 760))
+	if pos.X+180 > 940 || pos.Y+200 > 760 {
+		t.Fatalf("popup not clamped: %v", pos)
+	}
 }

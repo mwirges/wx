@@ -1,12 +1,17 @@
 package store
 
 import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/mwirges/wx/linux/internal/cli"
 	"github.com/mwirges/wx/linux/internal/fixture"
+	"github.com/mwirges/wx/linux/internal/prefs"
 )
 
 func TestCloseStopsRadarFetchAndLoop(t *testing.T) {
@@ -219,4 +224,118 @@ func has(names []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestLocationSwitchAndFailedRadarClearStaleFrames(t *testing.T) {
+	backend := &fixture.Fake{}
+	st := New(backend, nil, true)
+	st.OpenDesk()
+	st.SetTab("radar")
+	if len(st.RadarFrames) == 0 {
+		t.Fatal("expected initial radar frames")
+	}
+
+	// Switching location while on weather tab must clear stale radar frames.
+	st.SetTab("weather")
+	st.SelectLocation("London, UK")
+	if len(st.RadarFrames) != 0 {
+		t.Fatalf("expected cleared radar frames on location switch, got %d", len(st.RadarFrames))
+	}
+
+	// Failed RefreshRadar must also clear any existing frames.
+	st.SetTab("radar")
+	if len(st.RadarFrames) == 0 {
+		t.Fatal("expected radar frames before failure test")
+	}
+	backend.RadarFail = errors.New("radar unavailable outside CONUS")
+	st.RefreshRadar()
+	if len(st.RadarFrames) != 0 {
+		t.Fatalf("expected radar frames cleared on error, got %d", len(st.RadarFrames))
+	}
+	if st.RadarError == "" {
+		t.Fatal("expected RadarError set")
+	}
+}
+
+func TestAdHocLocationAndChaseDoNotOverwriteDefaultLocation(t *testing.T) {
+	defer fixture.GuardHome(t)()
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"default_location":"Fort Wayne, IN","units":"imperial","notifications":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := prefs.New(cfgPath)
+	backend := &fixture.Fake{}
+	st := New(backend, p, true)
+	st.OpenDesk()
+	st.SelectLocation("Austin, TX")
+	st.ChaseToRadar(35.2, -97.4)
+	st.SetUnits("metric")
+
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg["default_location"] != "Fort Wayne, IN" {
+		t.Fatalf("default_location overwritten: %#v", cfg["default_location"])
+	}
+	if cfg["units"] != "metric" {
+		t.Fatalf("units not persisted: %#v", cfg["units"])
+	}
+}
+
+func TestNotificationsRespectPrefsAndDeduplicate(t *testing.T) {
+	defer fixture.GuardHome(t)()
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"notifications":false}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := prefs.New(cfgPath)
+	backend := &fixture.Fake{}
+	st := New(backend, p, true)
+	var sent []string
+	st.Notify = func(title, body, urgency string) {
+		sent = append(sent, urgency+":"+title)
+	}
+	st.Refresh()
+	if len(sent) != 0 {
+		t.Fatalf("expected no notifications when disabled, got %v", sent)
+	}
+
+	_ = p.SetNotifications(true)
+	st.LoadPrefs()
+	st.Refresh()
+	if len(sent) != 1 || sent[0] != "critical:Weather Alert: Severe Thunderstorm Warning" {
+		t.Fatalf("expected 1 critical notification, got %v", sent)
+	}
+	// Second refresh with same alert must not duplicate.
+	st.Refresh()
+	if len(sent) != 1 {
+		t.Fatalf("expected deduplicated notification, got %v", sent)
+	}
+}
+
+func TestLocationAndUnitsClearClimateHistoryTropics(t *testing.T) {
+	backend := &fixture.Fake{}
+	st := New(backend, nil, true)
+	st.OpenDesk()
+	st.Climate = map[string]any{"location": "Old"}
+	st.History = map[string]any{"days": []any{}}
+	st.Tropics = map[string]any{"tropics": map[string]any{}}
+
+	st.SelectLocation("Miami, FL")
+	if st.Climate != nil || st.History != nil || st.Tropics != nil {
+		t.Fatal("expected climate/history/tropics cleared on location switch")
+	}
+
+	st.Climate = map[string]any{"location": "Miami, FL"}
+	st.History = map[string]any{"days": []any{}}
+	st.Tropics = map[string]any{"tropics": map[string]any{}}
+	st.SetUnits("metric")
+	if st.Climate != nil || st.History != nil || st.Tropics != nil {
+		t.Fatal("expected climate/history/tropics cleared on unit switch")
+	}
 }

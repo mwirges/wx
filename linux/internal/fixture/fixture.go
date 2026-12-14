@@ -112,6 +112,7 @@ type Fake struct {
 	CancelCount int
 	Weather     map[string]any
 	Fail        error
+	RadarFail   error
 }
 
 // Add records one CLI call.
@@ -154,6 +155,9 @@ func (f *Fake) FetchWeather(location, units string, hourly bool) (map[string]any
 // FetchRadar records a radar call and returns two frames.
 func (f *Fake) FetchRadar(location, product string, radius float64, bbox string, frames int) (map[string]any, error) {
 	f.Add("radar", location, product, radius, frames)
+	if f.RadarFail != nil {
+		return nil, f.RadarFail
+	}
 	return map[string]any{
 		"product":       product,
 		"product_label": "Composite Reflectivity",
@@ -202,6 +206,24 @@ func (f *Fake) FetchHistory(location, units string, days int) (map[string]any, e
 func (f *Fake) FetchTropics(location, units, storm string) (map[string]any, error) {
 	f.Add("tropics", location)
 	return map[string]any{"tropics": map[string]any{"storms": []any{}, "total_active": 0}}, nil
+}
+
+// FetchBriefing records a briefing call.
+func (f *Fake) FetchBriefing(location string) (map[string]any, error) {
+	f.Add("briefing", location)
+	return map[string]any{"location": location, "wfo": "IWX"}, nil
+}
+
+// FetchSounding records a sounding call.
+func (f *Fake) FetchSounding(location, units, station string) (map[string]any, error) {
+	f.Add("sounding", location, units, station)
+	return map[string]any{"location": location, "sounding": map[string]any{"station_id": "KILX"}}, nil
+}
+
+// FetchWindow records a window call.
+func (f *Fake) FetchWindow(location, units, activity string) (map[string]any, error) {
+	f.Add("window", location, units, activity)
+	return map[string]any{"location": location, "activity": activity}, nil
 }
 
 // ExportPNG records a save and does not create the file.

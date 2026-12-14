@@ -14,11 +14,14 @@ import (
 	"github.com/mwirges/wx/linux/internal/store"
 )
 
-// DailySurface is the observation, nowcast, alerts, hourly strip, and day list.
+// DailySurface is the observation, nowcast, window, ephemeris, AQI, alerts, hourly strip, and day list.
 type DailySurface struct {
 	Root        *fyne.Container
 	obs         *fyne.Container
 	now         *fyne.Container
+	window      *fyne.Container
+	ephem       *fyne.Container
+	aqi         *fyne.Container
 	alerts      *fyne.Container
 	alertPulse  *pulseDot
 	hours       *fyne.Container
@@ -28,9 +31,17 @@ type DailySurface struct {
 
 // NewDailySurface builds an empty daily surface.
 func NewDailySurface() *DailySurface {
+	return NewDailySurfaceWithStore(nil)
+}
+
+// NewDailySurfaceWithStore builds a daily surface wired to store actions.
+func NewDailySurfaceWithStore(st *store.Store) *DailySurface {
 	s := &DailySurface{
 		obs:        container.NewVBox(),
 		now:        container.NewVBox(),
+		window:     container.NewVBox(),
+		ephem:      container.NewVBox(),
+		aqi:        container.NewVBox(),
 		alerts:     container.NewVBox(),
 		alertPulse: newPulseDot(colRed),
 		hours:      container.NewHBox(),
@@ -40,6 +51,9 @@ func NewDailySurface() *DailySurface {
 	s.Root = container.NewVBox(
 		sectionCard("wx.observation", "Atmospheric Telemetry", "GRID.OBS", s.obs),
 		sectionCard("wx.nowcast", "Precipitation Nowcast & Rain Timeline", "RADAR.QPF", s.now),
+		sectionCard("wx.window", "Best Outdoor Window", "WX.WINDOW", s.window),
+		sectionCardTone("wx.ephemeris", "Solar Arc & Ephemeris", "ASTRO.ORBIT", "kicker", colGold, s.ephem),
+		sectionCard("wx.aqi", "Air Quality & Smoke Plume", "EPA.AQI", s.aqi),
 		newSection("wx.alerts", consoleCardMark("Tactical Alerts · NWS Watches & Warnings", "NWS.WARN", "alertkicker", colRed, s.alertPulse, s.alerts)),
 		sectionCard("wx.hourly.strip", "Hourly Forecast", "24H", container.NewVBox(s.hoursScroll)),
 		sectionCard("wx.days", "Synoptic Forecast Log", "NOAA.NWS", s.days),
@@ -51,6 +65,9 @@ func NewDailySurface() *DailySurface {
 func (s *DailySurface) Refresh(st *store.Store) {
 	fillObservation(s.obs, st)
 	fillNowcast(s.now, st)
+	fillOutdoorWindow(s.window, st)
+	fillEphemeris(s.ephem, st)
+	fillAirQuality(s.aqi, st)
 	fillAlerts(s.alerts, s.alertPulse, st)
 	fillHourly(s.hours, st)
 	// The bar sits inside the scroll. Leave room or it strikes through the last line.
@@ -60,14 +77,17 @@ func (s *DailySurface) Refresh(st *store.Store) {
 
 func fillObservation(body *fyne.Container, st *store.Store) {
 	clearBox(body)
-	if st.Error != "" && len(present.Conditions(st.Payload)) == 0 {
+	cond := present.Conditions(st.Payload)
+	if st.Error != "" && len(cond) == 0 {
 		addLine(body, st.Error, "alert")
 		return
 	}
-	cond := present.Conditions(st.Payload)
 	if len(cond) == 0 {
 		addLine(body, "Waiting for wx…", "muted")
 		return
+	}
+	if st.Error != "" {
+		body.Add(glassRow(colRed, line("Refresh error (showing cached): "+st.Error, "alert")))
 	}
 	place := present.AsString(cond["location"])
 	if place == "" {
@@ -85,8 +105,26 @@ func fillObservation(body *fyne.Container, st *store.Store) {
 	if humidity, ok := present.AsFloat(cond["humidity_pct"]); ok {
 		tiles = append(tiles, metricTile("Humidity", fmt.Sprintf("%.0f%%", humidity)))
 	}
+	if st.Units == "metric" {
+		if dp, ok := present.AsFloat(cond["dew_point_c"]); ok {
+			tiles = append(tiles, metricTile("Dew Point", fmt.Sprintf("%.0f°", dp)))
+		}
+	} else {
+		if dp, ok := present.AsFloat(cond["dew_point_f"]); ok {
+			tiles = append(tiles, metricTile("Dew Point", fmt.Sprintf("%.0f°", dp)))
+		}
+	}
 	if _, value := windReadout(st); value != "" {
 		tiles = append(tiles, metricTile("Wind", value))
+	}
+	if st.Units == "metric" {
+		if gust, ok := present.AsFloat(cond["wind_gust_kph"]); ok && gust > 0 {
+			tiles = append(tiles, metricTile("Wind Gust", fmt.Sprintf("%.0f km/h", gust)))
+		}
+	} else {
+		if gust, ok := present.AsFloat(cond["wind_gust_mph"]); ok && gust > 0 {
+			tiles = append(tiles, metricTile("Wind Gust", fmt.Sprintf("%.0f mph", gust)))
+		}
 	}
 	feelsKey := "feels_like_f"
 	if st.Units == "metric" {
