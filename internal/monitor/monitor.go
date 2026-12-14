@@ -28,6 +28,7 @@ import (
 type tickMsg time.Time
 
 type weatherMsg struct {
+	gen           uint64
 	conditions    *models.CurrentConditions
 	forecast      *models.Forecast
 	alerts        []models.Alert
@@ -37,6 +38,7 @@ type weatherMsg struct {
 }
 
 type radarMsg struct {
+	gen   uint64
 	lines []string
 	err   error
 }
@@ -45,8 +47,61 @@ type locationMsg struct {
 	loc location.Location
 }
 
-type weatherErrMsg struct{ err error }
+type weatherErrMsg struct {
+	gen uint64
+	err error
+}
 type locationErrMsg struct{ err error }
+
+type requestTracker struct {
+	mu            sync.Mutex
+	weatherCancel context.CancelFunc
+	radarCancel   context.CancelFunc
+}
+
+func (rt *requestTracker) startWeather(timeout time.Duration) (context.Context, context.CancelFunc) {
+	if rt == nil {
+		return context.WithTimeout(context.Background(), timeout)
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.weatherCancel != nil {
+		rt.weatherCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	rt.weatherCancel = cancel
+	return ctx, cancel
+}
+
+func (rt *requestTracker) startRadar(timeout time.Duration) (context.Context, context.CancelFunc) {
+	if rt == nil {
+		return context.WithTimeout(context.Background(), timeout)
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.radarCancel != nil {
+		rt.radarCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	rt.radarCancel = cancel
+	return ctx, cancel
+}
+
+func (rt *requestTracker) cancelAll() {
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.weatherCancel != nil {
+		rt.weatherCancel()
+		rt.weatherCancel = nil
+	}
+	if rt.radarCancel != nil {
+		rt.radarCancel()
+		rt.radarCancel = nil
+	}
+}
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -106,6 +161,11 @@ type MonitorModel struct {
 	weatherLoading bool
 	radarLoading   bool
 
+	// request generation & cancellation
+	weatherGen uint64
+	radarGen   uint64
+	tracker    *requestTracker
+
 	quitting bool
 
 	// notified alerts tracking
@@ -122,16 +182,37 @@ func New(cfg MonitorConfig, loc location.Location) MonitorModel {
 		loc:            loc,
 		hourly:         cfg.Hourly,
 		weatherLoading: true,
+		weatherGen:     1,
+		tracker:        &requestTracker{},
 		suggestIdx:     -1,
 		notifiedAlerts: make(map[string]bool),
 	}
 }
 
+func (m *MonitorModel) beginWeatherFetch() tea.Cmd {
+	m.weatherGen++
+	m.weatherLoading = true
+	ctx, cancel := m.tracker.startWeather(30 * time.Second)
+	return fetchWeatherCmdWithCtx(ctx, cancel, m.weatherGen, m.cfg, m.loc, m.hourly)
+}
+
+func (m *MonitorModel) beginRadarFetch() tea.Cmd {
+	m.radarGen++
+	m.radarLoading = true
+	ctx, cancel := m.tracker.startRadar(30 * time.Second)
+	return fetchRadarCmdWithCtx(ctx, cancel, m.radarGen, m.cfg, m.loc, m.width, m.height)
+}
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 
 func (m MonitorModel) Init() tea.Cmd {
+	gen := m.weatherGen
+	if gen == 0 {
+		gen = 1
+	}
+	ctx, cancel := m.tracker.startWeather(30 * time.Second)
 	return tea.Batch(
-		fetchWeatherCmd(m.cfg, m.loc, m.hourly),
+		fetchWeatherCmdWithCtx(ctx, cancel, gen, m.cfg, m.loc, m.hourly),
 		tickCmd(m.cfg.RefreshInterval),
 	)
 }
@@ -144,23 +225,24 @@ func (m MonitorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m.forecastVisible = computeForecastVisible(m.height, alertCount(m.alerts))
+		m.forecastVisible = computeForecastVisible(m.height, alertCount(m.alerts)+m.signalCount())
 		m.forecastOffset = clampOffset(m.forecastOffset, forecastLen(m.forecast), m.forecastVisible)
 		return m, nil
 
 	case tickMsg:
-		m.weatherLoading = true
 		cmds := []tea.Cmd{
-			fetchWeatherCmd(m.cfg, m.loc, m.hourly),
+			m.beginWeatherFetch(),
 			tickCmd(m.cfg.RefreshInterval),
 		}
 		if m.radarVisible {
-			m.radarLoading = true
-			cmds = append(cmds, fetchRadarCmd(m.cfg, m.loc, m.width, m.height))
+			cmds = append(cmds, m.beginRadarFetch())
 		}
 		return m, tea.Batch(cmds...)
 
 	case weatherMsg:
+		if msg.gen != 0 && m.weatherGen != 0 && msg.gen != m.weatherGen {
+			return m, nil
+		}
 		m.weatherLoading = false
 		m.fetchErr = nil
 		m.conditions = msg.conditions
@@ -194,16 +276,22 @@ func (m MonitorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cpcShift = msg.cpcShift
 		m.chaseClusters = msg.chaseClusters
 		m.lastFetch = msg.fetchedAt
-		m.forecastVisible = computeForecastVisible(m.height, alertCount(m.alerts))
+		m.forecastVisible = computeForecastVisible(m.height, alertCount(m.alerts)+m.signalCount())
 		m.forecastOffset = clampOffset(m.forecastOffset, forecastLen(m.forecast), m.forecastVisible)
 		return m, batchCmds(notifyCmds)
 
 	case weatherErrMsg:
+		if msg.gen != 0 && m.weatherGen != 0 && msg.gen != m.weatherGen {
+			return m, nil
+		}
 		m.weatherLoading = false
 		m.fetchErr = msg.err
 		return m, nil
 
 	case radarMsg:
+		if msg.gen != 0 && m.radarGen != 0 && msg.gen != m.radarGen {
+			return m, nil
+		}
 		m.radarLoading = false
 		if msg.err != nil {
 			m.radarErr = msg.err
@@ -221,14 +309,14 @@ func (m MonitorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.inputErr = nil
 		m.suggestIdx = -1
 		m.forecastOffset = 0
-		m.weatherLoading = true
+		m.radarLines = nil
+		m.radarErr = nil
 		if m.cfg.UserConfig != nil && msg.loc.DisplayName != "" {
 			m.cfg.UserConfig.AddRecent(msg.loc.DisplayName)
 		}
-		cmds := []tea.Cmd{fetchWeatherCmd(m.cfg, m.loc, m.hourly)}
+		cmds := []tea.Cmd{m.beginWeatherFetch()}
 		if m.radarVisible {
-			m.radarLoading = true
-			cmds = append(cmds, fetchRadarCmd(m.cfg, m.loc, m.width, m.height))
+			cmds = append(cmds, m.beginRadarFetch())
 		}
 		return m, tea.Batch(cmds...)
 
@@ -250,28 +338,25 @@ func (m MonitorModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "ctrl+c":
 		m.quitting = true
+		m.tracker.cancelAll()
 		return m, tea.Quit
 
 	case "r":
-		m.weatherLoading = true
-		cmds := []tea.Cmd{fetchWeatherCmd(m.cfg, m.loc, m.hourly)}
+		cmds := []tea.Cmd{m.beginWeatherFetch()}
 		if m.radarVisible {
-			m.radarLoading = true
-			cmds = append(cmds, fetchRadarCmd(m.cfg, m.loc, m.width, m.height))
+			cmds = append(cmds, m.beginRadarFetch())
 		}
 		return m, tea.Batch(cmds...)
 
 	case "H", "h":
 		m.hourly = !m.hourly
 		m.forecastOffset = 0
-		m.weatherLoading = true
-		return m, fetchWeatherCmd(m.cfg, m.loc, m.hourly)
+		return m, m.beginWeatherFetch()
 
 	case "R":
 		m.radarVisible = !m.radarVisible
 		if m.radarVisible && len(m.radarLines) == 0 {
-			m.radarLoading = true
-			return m, fetchRadarCmd(m.cfg, m.loc, m.width, m.height)
+			return m, m.beginRadarFetch()
 		}
 		return m, nil
 
@@ -287,17 +372,23 @@ func (m MonitorModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(m.chaseClusters) > 0 {
 			m.clusterIdx = (m.clusterIdx + 1) % len(m.chaseClusters)
 			target := m.chaseClusters[m.clusterIdx]
+			cc := ""
+			if location.IsUSCoords(target.CenterLat, target.CenterLon) {
+				cc = "US"
+			}
 			m.loc = location.Location{
 				Lat:         target.CenterLat,
 				Lon:         target.CenterLon,
 				DisplayName: fmt.Sprintf("%s (%s)", target.Name, target.PrimaryHazard),
+				CountryCode: cc,
 			}
+			m.forecastOffset = 0
+			m.radarLines = nil
+			m.radarErr = nil
 			m.radarVisible = true
-			m.weatherLoading = true
-			m.radarLoading = true
 			return m, tea.Batch(
-				fetchWeatherCmd(m.cfg, m.loc, m.hourly),
-				fetchRadarCmd(m.cfg, m.loc, m.width, m.height),
+				m.beginWeatherFetch(),
+				m.beginRadarFetch(),
 			)
 		}
 		return m, nil
@@ -428,13 +519,47 @@ func (m MonitorModel) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func fetchWeatherCmd(cfg MonitorConfig, loc location.Location, hourly bool) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
+		return fetchWeatherCmdWithCtx(ctx, cancel, 0, cfg, loc, hourly)()
+	}
+}
+
+func fetchWeatherCmdWithCtx(ctx context.Context, cancel context.CancelFunc, gen uint64, cfg MonitorConfig, loc location.Location, hourly bool) tea.Cmd {
+	return func() tea.Msg {
+		if cancel != nil {
+			defer cancel()
+		}
 
 		prov := cfg.WeatherProv
 		if prov == nil || !prov.Supports(loc) {
 			if p, err := provider.ForLocation(loc); err == nil {
 				prov = p
 			}
+		}
+
+		fetchCore := func(p provider.WeatherProvider) (*models.CurrentConditions, *models.Forecast, []models.Alert, error, error) {
+			var (
+				cond    *models.CurrentConditions
+				fc      *models.Forecast
+				alerts  []models.Alert
+				condErr error
+				fcErr   error
+				wg      sync.WaitGroup
+			)
+			wg.Add(3)
+			go func() {
+				defer wg.Done()
+				cond, condErr = p.CurrentConditions(ctx, loc, cfg.Cache)
+			}()
+			go func() {
+				defer wg.Done()
+				fc, fcErr = p.Forecast(ctx, loc, hourly, cfg.Cache)
+			}()
+			go func() {
+				defer wg.Done()
+				alerts, _ = p.Alerts(ctx, loc, cfg.Cache)
+			}()
+			wg.Wait()
+			return cond, fc, alerts, condErr, fcErr
 		}
 
 		var (
@@ -444,6 +569,7 @@ func fetchWeatherCmd(cfg MonitorConfig, loc location.Location, hourly bool) tea.
 			cpcShift      *models.CPCPatternShift
 			chaseClusters []models.StormCluster
 			condErr       error
+			fcErr         error
 			wg            sync.WaitGroup
 		)
 
@@ -451,38 +577,39 @@ func fetchWeatherCmd(cfg MonitorConfig, loc location.Location, hourly bool) tea.
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				cond, condErr = prov.CurrentConditions(ctx, loc, cfg.Cache)
-			}()
-
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				fc, _ = prov.Forecast(ctx, loc, hourly, cfg.Cache)
-			}()
-
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				alerts, _ = prov.Alerts(ctx, loc, cfg.Cache)
-			}()
-
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				cpcOut, err := cpc.NewClient().FetchOutlooks(ctx, loc, cfg.Cache)
-				if err == nil && cpcOut != nil && cpcOut.PatternShift.HasShift {
-					cpcShift = &cpcOut.PatternShift
+				cond, fc, alerts, condErr, fcErr = fetchCore(prov)
+				if condErr != nil {
+					if fb, fbErr := provider.FallbackForLocation(loc, prov.Name()); fbErr == nil {
+						cond, fc, alerts, condErr, fcErr = fetchCore(fb)
+					}
+				} else if fcErr != nil {
+					if fb, fbErr := provider.FallbackForLocation(loc, prov.Name()); fbErr == nil {
+						if fbFc, fbFErr := fb.Forecast(ctx, loc, hourly, cfg.Cache); fbFErr == nil {
+							fc = fbFc
+						}
+					}
 				}
 			}()
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				chaseOut, err := chase.FetchClusters(ctx, cfg.Cache)
-				if err == nil && chaseOut != nil && len(chaseOut.Clusters) > 0 {
-					chaseClusters = chaseOut.Clusters
-				}
-			}()
+			if loc.CountryCode == "US" {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					cpcOut, err := cpc.NewClient().FetchOutlooks(ctx, loc, cfg.Cache)
+					if err == nil && cpcOut != nil && cpcOut.PatternShift.HasShift {
+						cpcShift = &cpcOut.PatternShift
+					}
+				}()
+
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					chaseOut, err := chase.FetchClusters(ctx, cfg.Cache)
+					if err == nil && chaseOut != nil && len(chaseOut.Clusters) > 0 {
+						chaseClusters = chaseOut.Clusters
+					}
+				}()
+			}
 
 			var aq *models.AirQuality
 			wg.Add(1)
@@ -527,9 +654,10 @@ func fetchWeatherCmd(cfg MonitorConfig, loc location.Location, hourly bool) tea.
 		}
 
 		if condErr != nil {
-			return weatherErrMsg{condErr}
+			return weatherErrMsg{gen: gen, err: condErr}
 		}
 		return weatherMsg{
+			gen:           gen,
 			conditions:    cond,
 			forecast:      fc,
 			alerts:        alerts,
@@ -542,27 +670,35 @@ func fetchWeatherCmd(cfg MonitorConfig, loc location.Location, hourly bool) tea.
 
 func fetchRadarCmd(cfg MonitorConfig, loc location.Location, termW, termH int) tea.Cmd {
 	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		return fetchRadarCmdWithCtx(ctx, cancel, 0, cfg, loc, termW, termH)()
+	}
+}
+
+func fetchRadarCmdWithCtx(ctx context.Context, cancel context.CancelFunc, gen uint64, cfg MonitorConfig, loc location.Location, termW, termH int) tea.Cmd {
+	return func() tea.Msg {
+		if cancel != nil {
+			defer cancel()
+		}
 		rp := cfg.RadarProv
 		if rp == nil || !rp.Supports(loc) {
 			if p, err := radar.ForLocation(loc); err == nil {
 				rp = p
 			} else {
-				return radarMsg{err: nil, lines: nil}
+				return radarMsg{gen: gen, err: nil, lines: nil}
 			}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 
 		radarW := splitRadarWidth(termW)
 		radarH := termH - headerLines - helpBarLines
 		if radarW < 10 || radarH < 5 {
-			return radarMsg{err: nil, lines: nil}
+			return radarMsg{gen: gen, err: nil, lines: nil}
 		}
 
 		opts := radar.DefaultOptions()
 		frame, err := rp.CurrentFrame(ctx, loc, opts, cfg.Cache)
 		if err != nil {
-			return radarMsg{err: err}
+			return radarMsg{gen: gen, err: err}
 		}
 
 		var sb strings.Builder
@@ -572,11 +708,11 @@ func fetchRadarCmd(cfg MonitorConfig, loc location.Location, termW, termH int) t
 			Mode:       radar.TermHalfBlock, // inline image protocols don't work in a split TUI layout
 		}
 		if err := radar.RenderFrame(&sb, frame, loc.DisplayName, renderOpts); err != nil {
-			return radarMsg{err: err}
+			return radarMsg{gen: gen, err: err}
 		}
 
 		lines := splitAndStripRadarLines(sb.String())
-		return radarMsg{lines: lines}
+		return radarMsg{gen: gen, lines: lines}
 	}
 }
 
@@ -593,13 +729,7 @@ func resolveLocationCmd(ch *cache.Cache, input string) tea.Cmd {
 			return locationErrMsg{err}
 		}
 		if loc.DisplayName != "" {
-			if cfg, err := config.Load(); err == nil {
-				if cfg.AddRecent(loc.DisplayName) {
-					if path, err := config.Path(); err == nil {
-						_ = config.Save(path, cfg)
-					}
-				}
-			}
+			_ = config.RecordRecent(loc.DisplayName)
 		}
 		return locationMsg{loc}
 	}
@@ -618,6 +748,17 @@ func forecastLen(fc *models.Forecast) int {
 		return 0
 	}
 	return len(fc.Periods)
+}
+
+func (m MonitorModel) signalCount() int {
+	n := 0
+	if m.cpcShift != nil && m.cpcShift.HasShift {
+		n++
+	}
+	if len(m.chaseClusters) > 0 {
+		n++
+	}
+	return n
 }
 
 func alertCount(alerts []models.Alert) int {

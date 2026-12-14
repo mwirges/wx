@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mwirges/wx/internal/cache"
@@ -140,16 +141,23 @@ type Provider interface {
 	RecentFrames(ctx context.Context, loc location.Location, opts Options, n int, c *cache.Cache) ([]*Frame, error)
 }
 
-var registry []Provider
+var (
+	registryMu sync.RWMutex
+	registry   []Provider
+)
 
 // Register adds a radar provider to the global registry.
 // Typically called from a provider package's init() function.
 func Register(p Provider) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
 	registry = append(registry, p)
 }
 
 // ForLocation returns the first registered radar provider that supports loc.
 func ForLocation(loc location.Location) (Provider, error) {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
 	for _, p := range registry {
 		if p.Supports(loc) {
 			return p, nil

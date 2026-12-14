@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 //go:embed assets/logo.png
@@ -67,11 +68,11 @@ func notify(title, message string) error {
 			`[void] [System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); `+
 				`$notification = New-Object System.Windows.Forms.NotifyIcon; `+
 				`$notification.Icon = [System.Drawing.SystemIcons]::Information; `+
-				`$notification.BalloonTipText = %q; `+
-				`$notification.BalloonTipTitle = %q; `+
+				`$notification.BalloonTipText = "%s"; `+
+				`$notification.BalloonTipTitle = "%s"; `+
 				`$notification.Visible = $True; `+
 				`$notification.ShowBalloonTip(5000)`,
-			message, title,
+			escapePowerShellString(message), escapePowerShellString(title),
 		)
 		cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script)
 		return cmd.Run()
@@ -79,4 +80,16 @@ func notify(title, message string) error {
 	default:
 		return nil
 	}
+}
+
+func escapePowerShellString(s string) string {
+	r := strings.NewReplacer(
+		"`", "``",
+		"\"", "`\"",
+		"$", "`$",
+		"\r", "`r",
+		"\n", "`n",
+		"\t", "`t",
+	)
+	return r.Replace(s)
 }

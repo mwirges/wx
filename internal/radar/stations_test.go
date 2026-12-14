@@ -13,6 +13,10 @@ func TestNearestStation(t *testing.T) {
 		{"Miami", 25.76, -80.19, "KAMX"},
 		{"Seattle", 47.6, -122.3, "KATX"},
 		{"Denver", 39.74, -104.99, "KFTG"},
+		{"Anchorage", 61.22, -149.90, "PAHG"},
+		{"Honolulu", 21.31, -157.86, "PHMO"},
+		{"San Juan", 18.47, -66.11, "TJUA"},
+		{"Guam", 13.44, 144.79, "PGUA"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -36,8 +36,8 @@ const (
 // errBusy is the local concurrency limit. It is not an upstream 429.
 var errBusy = errors.New("tool concurrency limit reached")
 
-// HTTP 429 from NWS, and nowcast's "upstream error 502", both count.
-var httpStatusRe = regexp.MustCompile(`(?:HTTP |upstream error )(\d{3})\b`)
+// HTTP 429 from NWS, nowcast's "upstream error 502", and climate/sounding/tropics "status 503" all count.
+var httpStatusRe = regexp.MustCompile(`(?:HTTP |upstream error |\bstatus )(\d{3})\b`)
 
 // weatherFunc replaces the live provider path in tests.
 type weatherFunc func(ctx context.Context, kind string, loc location.Location, units string, hours int) (json.RawMessage, error)

@@ -107,18 +107,53 @@ func sizeSuffix(pixels int) string {
 // computeDimensions calculates proportional width and height (up to the long edge)
 // based on the geographic aspect ratio of the bounding box to avoid image distortion.
 func computeDimensions(bb radarBBox, pixels int) (int, int) {
-	edge := imageEdge(pixels)
 	dLat := bb.MaxLat - bb.MinLat
 	dLon := bb.MaxLon - bb.MinLon
 	if dLat <= 0 || dLon <= 0 {
+		edge := imageEdge(pixels)
 		return edge, edge
 	}
 	midLat := (bb.MinLat + bb.MaxLat) / 2.0
 	cosLat := math.Cos(midLat * math.Pi / 180.0)
-	if cosLat <= 0.1 {
-		cosLat = 1.0
+	if cosLat < 0.1 {
+		cosLat = 0.1
 	}
-	aspect := (dLon * cosLat) / dLat
+	return computeDimensionsAspect((dLon*cosLat)/dLat, pixels)
+}
+
+const (
+	mercatorRadius = 6378137.0
+	maxMercatorLat = 85.05112877980659
+)
+
+func lonToMercatorX(lon float64) float64 {
+	return lon * math.Pi / 180.0 * mercatorRadius
+}
+
+func latToMercatorY(lat float64) float64 {
+	if lat > maxMercatorLat {
+		lat = maxMercatorLat
+	} else if lat < -maxMercatorLat {
+		lat = -maxMercatorLat
+	}
+	rad := lat * math.Pi / 180.0
+	return math.Log(math.Tan(math.Pi/4.0+rad/2.0)) * mercatorRadius
+}
+
+// computeDimensionsMercator calculates proportional width and height in EPSG:3857
+// Web Mercator meter space so MapKit overlays align without vertical stretching.
+func computeDimensionsMercator(bb radarBBox, pixels int) (int, int) {
+	dx := lonToMercatorX(bb.MaxLon) - lonToMercatorX(bb.MinLon)
+	dy := latToMercatorY(bb.MaxLat) - latToMercatorY(bb.MinLat)
+	if dx <= 0 || dy <= 0 {
+		edge := imageEdge(pixels)
+		return edge, edge
+	}
+	return computeDimensionsAspect(dx/dy, pixels)
+}
+
+func computeDimensionsAspect(aspect float64, pixels int) (int, int) {
+	edge := imageEdge(pixels)
 	if aspect <= 0 {
 		return edge, edge
 	}
@@ -193,13 +228,22 @@ type radarBBox struct {
 	MinLat, MinLon, MaxLat, MaxLon float64
 }
 
-// boundingBox returns a bounding box of radiusKM km around (lat, lon).
+// boundingBox returns a bounding box of radiusKM km around (lat, lon),
+// clamped to valid WGS84 pole and antimeridian bounds.
 func boundingBox(lat, lon, radiusKM float64) radarBBox {
 	dLat := radiusKM / 111.0
-	dLon := radiusKM / (111.0 * math.Cos(lat*math.Pi/180.0))
+	cosLat := math.Cos(lat * math.Pi / 180.0)
+	if cosLat < 0.1 {
+		cosLat = 0.1
+	}
+	dLon := radiusKM / (111.0 * cosLat)
+	minLat := math.Max(-90.0, lat-dLat)
+	maxLat := math.Min(90.0, lat+dLat)
+	minLon := math.Max(-180.0, lon-dLon)
+	maxLon := math.Min(180.0, lon+dLon)
 	return radarBBox{
-		MinLat: lat - dLat, MinLon: lon - dLon,
-		MaxLat: lat + dLat, MaxLon: lon + dLon,
+		MinLat: minLat, MinLon: minLon,
+		MaxLat: maxLat, MaxLon: maxLon,
 	}
 }
 
@@ -291,15 +335,28 @@ func (p *RadarProvider) imgSet(key string, f *radar.Frame, ttl time.Duration) {
 
 // ── RadarProvider ─────────────────────────────────────────────────────────────
 
+var radarHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
+// RadarHTTPClient returns the shared timeout-bounded radar HTTP client (used by TLS posture tests).
+func RadarHTTPClient() *http.Client { return radarHTTPClient }
+
 // RadarProvider implements radar.Provider using the NWS MRMS WMS for current
 // frames and the Iowa State IEM radmap API for historical loop frames.
 type RadarProvider struct {
 	wmsBase    string
 	iemBase    string
 	nwsAPIBase string
+	httpClient *http.Client
 
 	mu       sync.RWMutex
 	imgCache map[string]radarCacheEntry
+}
+
+func (p *RadarProvider) client() *http.Client {
+	if p.httpClient != nil {
+		return p.httpClient
+	}
+	return radarHTTPClient
 }
 
 func newRadarProvider() *RadarProvider {
@@ -307,8 +364,17 @@ func newRadarProvider() *RadarProvider {
 		wmsBase:    radarWMSBase,
 		iemBase:    iemRadmapBase,
 		nwsAPIBase: nwsAPIBase,
+		httpClient: radarHTTPClient,
 		imgCache:   make(map[string]radarCacheEntry),
 	}
+}
+
+func rawWMSLayer(product radar.Product) (string, error) {
+	layer, ok := nwsWMSLayers[product]
+	if !ok {
+		return "", fmt.Errorf("nws radar: product %q does not support raw mode (use composite-reflectivity, base-reflectivity, echo-tops, or precip-type)", product)
+	}
+	return layer, nil
 }
 
 func init() {
@@ -346,15 +412,15 @@ func (p *RadarProvider) CurrentFrame(ctx context.Context, loc location.Location,
 	}
 
 	if opts.Raw {
-		layer, ok := nwsWMSLayers[opts.Product]
-		if !ok {
-			return nil, fmt.Errorf("nws radar: product %q does not support raw mode (use composite-reflectivity, base-reflectivity, echo-tops, or precip-type)", opts.Product)
+		layer, err := rawWMSLayer(opts.Product)
+		if err != nil {
+			return nil, err
 		}
 		var rawKey string
 		if opts.BBox != nil {
-			rawKey = fmt.Sprintf("nws:radar:raw:v4:%s:bbox:%.4f,%.4f,%.4f,%.4f%s", opts.Product, bb.MinLat, bb.MinLon, bb.MaxLat, bb.MaxLon, sizeSuffix(opts.Pixels))
+			rawKey = fmt.Sprintf("nws:radar:raw:3857:v1:%s:bbox:%.4f,%.4f,%.4f,%.4f%s", opts.Product, bb.MinLat, bb.MinLon, bb.MaxLat, bb.MaxLon, sizeSuffix(opts.Pixels))
 		} else {
-			rawKey = fmt.Sprintf("nws:radar:raw:v3:%s:%.4f,%.4f:%.0f%s", opts.Product, loc.Lat, loc.Lon, opts.RadiusKM, sizeSuffix(opts.Pixels))
+			rawKey = fmt.Sprintf("nws:radar:raw:3857:v1:%s:%.4f,%.4f:%.0f%s", opts.Product, loc.Lat, loc.Lon, opts.RadiusKM, sizeSuffix(opts.Pixels))
 		}
 		if f := p.imgGet(rawKey); f != nil {
 			return f, nil
@@ -363,7 +429,7 @@ func (p *RadarProvider) CurrentFrame(ctx context.Context, loc location.Location,
 			p.imgSet(rawKey, f, currentFrameTTL)
 			return f, nil
 		}
-		img, validTime, err := p.fetchWMSFrame(ctx, layer, bb, "", opts.Pixels)
+		img, validTime, err := p.fetchWMSFrame(ctx, layer, bb, "", opts.Pixels, true)
 		if err != nil {
 			return nil, fmt.Errorf("nws radar raw WMS: %w", err)
 		}
@@ -416,7 +482,7 @@ func (p *RadarProvider) CurrentFrame(ctx context.Context, loc location.Location,
 	// For WMS composite products (echo tops), overlay radar data from NWS WMS.
 	if isWMSCompositeProduct(opts.Product) {
 		if layer, ok := nwsWMSLayers[opts.Product]; ok {
-			radarImg, _, wmsErr := p.fetchWMSFrame(ctx, layer, bb, "", opts.Pixels)
+			radarImg, _, wmsErr := p.fetchWMSFrame(ctx, layer, bb, "", opts.Pixels, false)
 			if wmsErr == nil {
 				img = compositeOver(img, radarImg)
 			}
@@ -476,9 +542,9 @@ func (p *RadarProvider) RecentFrames(ctx context.Context, loc location.Location,
 	}
 
 	if opts.Raw {
-		layer, ok := nwsWMSLayers[opts.Product]
-		if !ok {
-			return nil, fmt.Errorf("nws radar: product %q does not support raw mode for loop", opts.Product)
+		layer, err := rawWMSLayer(opts.Product)
+		if err != nil {
+			return nil, err
 		}
 		var bb radarBBox
 		if opts.BBox != nil {
@@ -510,10 +576,10 @@ func (p *RadarProvider) RecentFrames(ctx context.Context, loc location.Location,
 				timeStr := ts.Format(time.RFC3339)
 				var key string
 				if opts.BBox != nil {
-					key = fmt.Sprintf("nws:radar:raw:wms:v2:%s:bbox:%.4f,%.4f,%.4f,%.4f:%s%s",
+					key = fmt.Sprintf("nws:radar:raw:wms:3857:v1:%s:bbox:%.4f,%.4f,%.4f,%.4f:%s%s",
 						opts.Product, bb.MinLat, bb.MinLon, bb.MaxLat, bb.MaxLon, timeStr, sizeSuffix(opts.Pixels))
 				} else {
-					key = fmt.Sprintf("nws:radar:raw:wms:v1:%s:%.4f,%.4f:%.0f:%s%s",
+					key = fmt.Sprintf("nws:radar:raw:wms:3857:v1:%s:%.4f,%.4f:%.0f:%s%s",
 						opts.Product, (bb.MinLat+bb.MaxLat)/2, (bb.MinLon+bb.MaxLon)/2,
 						opts.RadiusKM, timeStr, sizeSuffix(opts.Pixels))
 				}
@@ -526,7 +592,7 @@ func (p *RadarProvider) RecentFrames(ctx context.Context, loc location.Location,
 					results[idx] = result{f, nil}
 					return
 				}
-				img, validTime, err := p.fetchWMSFrame(ctx, layer, bb, timeStr, opts.Pixels)
+				img, validTime, err := p.fetchWMSFrame(ctx, layer, bb, timeStr, opts.Pixels, true)
 				if err != nil {
 					results[idx] = result{nil, err}
 					return
@@ -605,8 +671,22 @@ func (p *RadarProvider) RecentFrames(ctx context.Context, loc location.Location,
 
 // ── WMS fetch (current frame) ─────────────────────────────────────────────────
 
-func (p *RadarProvider) fetchWMSFrame(ctx context.Context, layer string, bb radarBBox, timeStr string, pixels int) (image.Image, time.Time, error) {
-	w, h := computeDimensions(bb, pixels)
+func (p *RadarProvider) fetchWMSFrame(ctx context.Context, layer string, bb radarBBox, timeStr string, pixels int, mercator bool) (image.Image, time.Time, error) {
+	var w, h int
+	var crs, bboxParam string
+	if mercator {
+		w, h = computeDimensionsMercator(bb, pixels)
+		crs = "EPSG:3857"
+		bboxParam = fmt.Sprintf("%.2f,%.2f,%.2f,%.2f",
+			lonToMercatorX(bb.MinLon), latToMercatorY(bb.MinLat),
+			lonToMercatorX(bb.MaxLon), latToMercatorY(bb.MaxLat))
+	} else {
+		w, h = computeDimensions(bb, pixels)
+		crs = "EPSG:4326"
+		// WMS 1.3.0 + EPSG:4326: axis order is lat,lon (south,west,north,east).
+		bboxParam = fmt.Sprintf("%.6f,%.6f,%.6f,%.6f",
+			bb.MinLat, bb.MinLon, bb.MaxLat, bb.MaxLon)
+	}
 	params := url.Values{
 		"SERVICE":     {"WMS"},
 		"VERSION":     {"1.3.0"},
@@ -614,13 +694,11 @@ func (p *RadarProvider) fetchWMSFrame(ctx context.Context, layer string, bb rada
 		"FORMAT":      {"image/png"},
 		"TRANSPARENT": {"TRUE"},
 		"LAYERS":      {layer},
-		"CRS":         {"EPSG:4326"},
+		"CRS":         {crs},
 		"STYLES":      {""},
 		"WIDTH":       {strconv.Itoa(w)},
 		"HEIGHT":      {strconv.Itoa(h)},
-		// WMS 1.3.0 + EPSG:4326: axis order is lat,lon (south,west,north,east).
-		"BBOX": {fmt.Sprintf("%.6f,%.6f,%.6f,%.6f",
-			bb.MinLat, bb.MinLon, bb.MaxLat, bb.MaxLon)},
+		"BBOX":        {bboxParam},
 	}
 	if timeStr != "" {
 		params.Set("TIME", timeStr)
@@ -681,7 +759,7 @@ func (p *RadarProvider) fetchIEMFrame(ctx context.Context, loc location.Location
 	// For WMS composite products (echo tops), overlay radar data from NWS WMS.
 	if isWMSCompositeProduct(opts.Product) {
 		if layer, ok := nwsWMSLayers[opts.Product]; ok {
-			radarImg, _, wmsErr := p.fetchWMSFrame(ctx, layer, bb, ts.Format(time.RFC3339), opts.Pixels)
+			radarImg, _, wmsErr := p.fetchWMSFrame(ctx, layer, bb, ts.Format(time.RFC3339), opts.Pixels, false)
 			if wmsErr == nil {
 				img = compositeOver(img, radarImg)
 			}
@@ -709,7 +787,7 @@ func (p *RadarProvider) fetchImageURL(ctx context.Context, rawURL string) (image
 	}
 	req.Header.Set("User-Agent", "wx-cli/1.0 (github.com/mwirges/wx)")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := p.client().Do(req)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -719,7 +797,7 @@ func (p *RadarProvider) fetchImageURL(ctx context.Context, rawURL string) (image
 		return nil, time.Time{}, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	img, _, err := image.Decode(resp.Body)
+	img, _, err := image.Decode(io.LimitReader(resp.Body, 20<<20))
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("decode image: %w", err)
 	}
@@ -767,7 +845,7 @@ func (p *RadarProvider) LookupStation(ctx context.Context, stationID string, c *
 	req.Header.Set("User-Agent", "wx-cli/1.0 (github.com/mwirges/wx)")
 	req.Header.Set("Accept", "application/geo+json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := p.client().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("nws radar station %s: %w", id, err)
 	}
@@ -780,7 +858,7 @@ func (p *RadarProvider) LookupStation(ctx context.Context, stationID string, c *
 		return nil, fmt.Errorf("nws radar station %s: HTTP %d", id, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("nws radar station %s: read body: %w", id, err)
 	}

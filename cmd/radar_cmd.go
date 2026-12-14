@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"io"
+	"math"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,21 +113,25 @@ func radarCommand() *cli.Command {
 }
 
 func radarAction(c *cli.Context) error {
-	if !term.IsTerminal(int(os.Stdout.Fd())) && !c.Bool("json") && c.String("save") == "" && c.String("save-gif") == "" {
+	outW := commandWriter(c)
+	isTTY := writerIsTTY(outW)
+	if !isTTY && !c.Bool("json") && c.String("save") == "" && c.String("save-gif") == "" {
 		return fmt.Errorf("radar rendering requires a TTY (use --json for machine-readable output, --save to write PNG, or --save-gif to write animated GIF) — pipe output is not supported")
 	}
 
 	termW, termH := 120, 40
-	if term.IsTerminal(int(os.Stdout.Fd())) {
-		if w, h, err := term.GetSize(int(os.Stdout.Fd())); err == nil {
-			termW, termH = w, h
+	if isTTY {
+		if f, ok := outW.(*os.File); ok {
+			if w, h, err := term.GetSize(int(f.Fd())); err == nil {
+				termW, termH = w, h
+			}
 		}
 	}
 
 	ctx, cancel := context.WithTimeout(commandContext(c), 120*time.Second)
 	defer cancel()
 
-	cfg, _ := config.Load()
+	cfg, cfgLoaded := loadConfigSafe()
 
 	var (
 		ch  *cache.Cache
@@ -141,20 +148,11 @@ func radarAction(c *cli.Context) error {
 
 	var customBBox *radar.BBox
 	if bboxStr := c.String("bbox"); bboxStr != "" {
-		var minLat, minLon, maxLat, maxLon float64
-		n, err := fmt.Sscanf(bboxStr, "%f,%f,%f,%f", &minLat, &minLon, &maxLat, &maxLon)
-		if err != nil || n != 4 {
-			return fmt.Errorf("invalid --bbox %q: expected minLat,minLon,maxLat,maxLon", bboxStr)
+		parsed, err := parseRadarBBox(bboxStr)
+		if err != nil {
+			return err
 		}
-		if minLat >= maxLat || minLon >= maxLon {
-			return fmt.Errorf("invalid --bbox %q: min values must be less than max values", bboxStr)
-		}
-		customBBox = &radar.BBox{
-			MinLat: minLat,
-			MinLon: minLon,
-			MaxLat: maxLat,
-			MaxLon: maxLon,
-		}
+		customBBox = parsed
 	}
 
 	locInput := c.String("location")
@@ -186,13 +184,7 @@ func radarAction(c *cli.Context) error {
 			return err
 		}
 
-		if loc.DisplayName != "" {
-			if cfg.AddRecent(loc.DisplayName) {
-				if cfgPath, pathErr := config.Path(); pathErr == nil {
-					_ = config.Save(cfgPath, cfg)
-				}
-			}
-		}
+		persistRecent(cfgLoaded, loc.DisplayName)
 	}
 
 	prov, err := radar.ForLocation(loc)
@@ -314,7 +306,7 @@ func radarAction(c *cli.Context) error {
 	}
 
 	if c.Bool("json") {
-		return runRadarJSON(ctx, prov, loc, opts, c.String("station"), c.Bool("no-labels"), c.Bool("loop"), c.Int("frames"), ch)
+		return runRadarJSONTo(ctx, outW, prov, loc, opts, c.String("station"), c.Bool("no-labels"), c.Bool("loop"), c.Int("frames"), ch)
 	}
 
 	// Interactive mode — full TUI with keyboard controls.
@@ -331,7 +323,7 @@ func radarAction(c *cli.Context) error {
 		m := radar.NewInteractiveModel(icfg)
 		p := tea.NewProgram(m, tea.WithAltScreen())
 		finalModel, err := p.Run()
-		if err == nil {
+		if err == nil && cfgLoaded {
 			if im, ok := finalModel.(radar.InteractiveModel); ok {
 				locKey := loc.DisplayName
 				if locKey == "" {
@@ -366,7 +358,7 @@ func radarAction(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("radar: %w", err)
 	}
-	return radar.RenderFrame(os.Stdout, frame, loc.DisplayName, renderOpts)
+	return radar.RenderFrame(outW, frame, loc.DisplayName, renderOpts)
 }
 
 func runRadarLoop(
@@ -397,6 +389,9 @@ func runRadarLoop(
 	signal.Notify(sig, os.Interrupt)
 	defer signal.Stop(sig)
 
+	if intervalMS <= 0 {
+		intervalMS = 500
+	}
 	ticker := time.NewTicker(time.Duration(intervalMS) * time.Millisecond)
 	defer ticker.Stop()
 
@@ -422,6 +417,21 @@ func runRadarLoop(
 
 func runRadarJSON(
 	ctx context.Context,
+	prov radar.Provider,
+	loc location.Location,
+	opts radar.Options,
+	stationID string,
+	noLabels bool,
+	loop bool,
+	nFrames int,
+	ch *cache.Cache,
+) error {
+	return runRadarJSONTo(ctx, os.Stdout, prov, loc, opts, stationID, noLabels, loop, nFrames, ch)
+}
+
+func runRadarJSONTo(
+	ctx context.Context,
+	w io.Writer,
 	prov radar.Provider,
 	loc location.Location,
 	opts radar.Options,
@@ -458,7 +468,7 @@ func runRadarJSON(
 		out := radar.DescribeFrame(loc, opts, stationID, latest)
 		out.ImageBase64 = jsonFrames[len(jsonFrames)-1].ImageBase64
 		out.Frames = jsonFrames
-		return radar.RenderJSON(os.Stdout, out)
+		return radar.RenderJSON(w, out)
 	}
 
 	frame, err := prov.CurrentFrame(ctx, loc, opts, ch)
@@ -479,5 +489,33 @@ func runRadarJSON(
 		ValidTime:   out.ValidTime,
 		ImageBase64: b64,
 	}}
-	return radar.RenderJSON(os.Stdout, out)
+	return radar.RenderJSON(w, out)
+}
+
+func parseRadarBBox(raw string) (*radar.BBox, error) {
+	parts := strings.Split(raw, ",")
+	if len(parts) != 4 {
+		return nil, fmt.Errorf("invalid --bbox %q: expected minLat,minLon,maxLat,maxLon", raw)
+	}
+	var vals [4]float64
+	for i, part := range parts {
+		v, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, fmt.Errorf("invalid --bbox %q: invalid coordinate %q", raw, part)
+		}
+		vals[i] = v
+	}
+	minLat, minLon, maxLat, maxLon := vals[0], vals[1], vals[2], vals[3]
+	if minLat < -90 || maxLat > 90 || minLon < -180 || maxLon > 180 {
+		return nil, fmt.Errorf("invalid --bbox %q: latitude must be in [-90,90] and longitude in [-180,180]", raw)
+	}
+	if minLat >= maxLat || minLon >= maxLon {
+		return nil, fmt.Errorf("invalid --bbox %q: min values must be less than max values", raw)
+	}
+	return &radar.BBox{
+		MinLat: minLat,
+		MinLon: minLon,
+		MaxLat: maxLat,
+		MaxLon: maxLon,
+	}, nil
 }

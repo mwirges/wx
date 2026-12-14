@@ -154,10 +154,15 @@ func writePIDFile(path string, rec PIDRecord) error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(path), ".mcp-pid-*.tmp")
 	if err != nil {
 		return fmt.Errorf("mcp: pidfile temp: %w", err)
+	}
+	tmp := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
 	}
 	_, werr := f.Write(data)
 	cerr := f.Close()
@@ -167,10 +172,6 @@ func writePIDFile(path string, rec PIDRecord) error {
 			return werr
 		}
 		return cerr
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)

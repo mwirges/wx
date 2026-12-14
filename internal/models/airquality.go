@@ -95,4 +95,3 @@ type AirQualityPayload struct {
 	SmokeAdvisory  string      `json:"smoke_advisory,omitempty"`
 	Source         string      `json:"source,omitempty"`
 }
-

@@ -3,6 +3,7 @@ package output
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -183,8 +184,12 @@ func jsonPeriods(periods []models.Period, imperial bool) []jsonPeriod {
 }
 
 func renderJSON(data RenderData, opts RenderOptions) error {
+	return renderJSONTo(os.Stdout, data, opts)
+}
+
+func renderJSONTo(w io.Writer, data RenderData, opts RenderOptions) error {
 	out := buildJSONOutput(data, opts)
-	enc := json.NewEncoder(os.Stdout)
+	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
 }

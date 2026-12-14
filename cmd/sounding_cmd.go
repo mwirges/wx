@@ -9,7 +9,6 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
@@ -59,67 +58,22 @@ func runSounding(c *cli.Context) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 25*time.Second)
 	defer cancel()
 
-	cfg, _ := config.Load()
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
 
-	forceJSON := c.Bool("json")
-	forceStation := c.String("station")
+	forceJSON := argBool(c, trailing, "json")
+	forceStation := argString(c, trailing, "station")
+	noCache := argBool(c, trailing, "no-cache")
+	forcePretty := argBool(c, trailing, "force-pretty")
 
-	var locParts []string
-	args := c.Args().Slice()
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--location" || arg == "-l":
-			if i+1 < len(args) {
-				locParts = append(locParts, args[i+1])
-				i++
-			}
-		case strings.HasPrefix(arg, "--location="):
-			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
-		case arg == "--station" || arg == "-s":
-			if i+1 < len(args) {
-				forceStation = args[i+1]
-				i++
-			}
-		case strings.HasPrefix(arg, "--station="):
-			forceStation = strings.TrimPrefix(arg, "--station=")
-		case arg == "--json" || arg == "-j":
-			forceJSON = true
-		case arg == "--force-pretty":
-			// flag
-		case strings.HasPrefix(arg, "-"):
-			// skip unknown flags
-		default:
-			locParts = append(locParts, arg)
-		}
-	}
-
-	locInput := c.String("location")
-	if len(locParts) > 0 {
-		locInput = strings.Join(locParts, " ")
+	locInput := argString(c, trailing, "location")
+	if locInput == "" && len(pos) > 0 {
+		locInput = strings.Join(pos, " ")
 	}
 	if locInput == "" && forceStation == "" {
 		locInput = cfg.DefaultLocation
 	}
-
-	units := c.String("units")
-	if units == "" {
-		units = cfg.Units
-	}
-	if units == "" {
-		units = "imperial"
-	}
-
-	noCache := c.Bool("no-cache")
-	for _, a := range args {
-		if a == "--no-cache" {
-			noCache = true
-			break
-		}
-	}
+	resolvedInput := cfg.ResolveLocation(locInput)
 
 	var ch *cache.Cache
 	if noCache {
@@ -136,13 +90,14 @@ func runSounding(c *cli.Context) error {
 	var displayName string
 
 	if locInput != "" || forceStation == "" {
-		loc, err := location.Resolve(ctx, locInput, ch)
+		loc, err := location.Resolve(ctx, resolvedInput, ch)
 		if err != nil {
 			return fmt.Errorf("resolve location: %w", err)
 		}
 		lat = loc.Lat
 		lon = loc.Lon
 		displayName = loc.DisplayName
+		persistRecent(cfgLoaded, displayName)
 	}
 
 	// If station forced and location is empty, lookup station lat/lon
@@ -155,6 +110,8 @@ func runSounding(c *cli.Context) error {
 		}
 	}
 
+	units := argUnits(c, trailing, cfg, resolvedInput, locInput, displayName)
+
 	report, err := sounding.Fetch(ctx, lat, lon, displayName, forceStation, ch)
 	if err != nil {
 		return fmt.Errorf("sounding fetch: %w", err)
@@ -165,9 +122,9 @@ func runSounding(c *cli.Context) error {
 		Sounding: report,
 	}
 
-	return output.RenderSounding(payload, output.SoundingOptions{
+	return output.RenderSoundingTo(commandWriter(c), payload, output.SoundingOptions{
 		ForceJSON:   forceJSON,
-		ForcePretty: c.Bool("force-pretty"),
+		ForcePretty: forcePretty,
 		Units:       units,
 	})
 }

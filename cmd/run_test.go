@@ -35,14 +35,13 @@ func TestRunCaptured_UnknownFlag(t *testing.T) {
 }
 
 func TestRunCaptured_BlockedCallTimesOutWithoutLeak(t *testing.T) {
-	prev := TestCaptureBody
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var stopOnce sync.Once
 	stop := func() { stopOnce.Do(func() { close(release) }) }
 	var calls int
 	var mu sync.Mutex
-	TestCaptureBody = func(ctx context.Context) error {
+	restore := SetTestCaptureBody(func(ctx context.Context) error {
 		mu.Lock()
 		calls++
 		n := calls
@@ -55,14 +54,14 @@ func TestRunCaptured_BlockedCallTimesOutWithoutLeak(t *testing.T) {
 		}
 		fmt.Fprintln(os.Stdout, "CALL-TWO")
 		return nil
-	}
+	})
 	firstDone := make(chan struct{})
 	var firstOut string
 	var firstErr error
 	t.Cleanup(func() {
 		stop()
 		<-firstDone
-		TestCaptureBody = prev
+		restore()
 	})
 	go func() {
 		defer close(firstDone)
@@ -143,4 +142,23 @@ func TestCommandContext_BackgroundWhenMissing(t *testing.T) {
 	if err := ctx.Err(); err != nil {
 		t.Fatalf("background context is done: %v", err)
 	}
+}
+
+func TestRunCaptured_ConcurrentJSONDoesNotSerializeOrRace(t *testing.T) {
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Exercise concurrent flag parsing + action execution on independent buffers.
+			out, err := RunCaptured(context.Background(), []string{"wx", "astro", "--json", "--date", "2026-06-21", "41.07,-85.14"})
+			if err != nil {
+				t.Errorf("astro json: %v", err)
+			}
+			if !strings.Contains(out, `"astronomy"`) {
+				t.Errorf("unexpected astro output: %s", out)
+			}
+		}()
+	}
+	wg.Wait()
 }

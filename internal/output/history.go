@@ -67,7 +67,7 @@ func RenderHistoryTo(w io.Writer, history *models.HistoricalWeather, opts Histor
 		return fmt.Errorf("no historical weather data")
 	}
 
-	if opts.ForceJSON || !isTTY {
+	if opts.ForceJSON || !writerIsTTY(w) {
 		return renderHistoryJSON(w, history)
 	}
 

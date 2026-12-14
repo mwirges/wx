@@ -10,13 +10,13 @@ type CurrentConditions struct {
 	StationID   string
 	StationName string
 	ObservedAt  time.Time
-	Location    string   // human-readable location name
-	Description string   // "Partly Cloudy", "Light Rain", etc.
+	Location    string // human-readable location name
+	Description string // "Partly Cloudy", "Light Rain", etc.
 
-	TempC       *float64 // Celsius
-	WindChillC  *float64 // Celsius; set by NWS when temp ≤ 50°F and wind > 3 mph
-	HeatIndexC  *float64 // Celsius; set by NWS when temp ≥ 80°F and humidity ≥ 40%
-	FeelsLikeC  *float64 // Celsius; effective apparent temperature (WindChillC if set, else HeatIndexC, else nil)
+	TempC      *float64 // Celsius
+	WindChillC *float64 // Celsius; set by NWS when temp ≤ 50°F and wind > 3 mph
+	HeatIndexC *float64 // Celsius; set by NWS when temp ≥ 80°F and humidity ≥ 40%
+	FeelsLikeC *float64 // Celsius; effective apparent temperature (WindChillC if set, else HeatIndexC, else nil)
 
 	DewPointC   *float64 // Celsius
 	HumidityPct *float64 // 0–100

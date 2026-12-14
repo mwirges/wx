@@ -176,6 +176,8 @@ func TestRunJSON_RejectsNonJSONFlags(t *testing.T) {
 		`["tropics","--force-pretty","New Haven, IN"]`,
 		`["alerts","--exit-code-on-alerts","New Haven, IN"]`,
 		`["forecast","-s","New Haven, IN"]`,
+		`["forecast","--json=false","New Haven, IN"]`,
+		`["forecast","-j=false","New Haven, IN"]`,
 	}
 	for _, in := range cases {
 		assertErrorCode(t, RunJSON(in), "invalid_args")
@@ -219,7 +221,6 @@ func TestRunJSON_RadarLoopReturnsFrames(t *testing.T) {
 
 func TestRunJSON_BlockedCaptureTimesOutWithoutLeak(t *testing.T) {
 	prevTimeout := runTimeout
-	prevBody := cmd.TestCaptureBody
 	runTimeout = 100 * time.Millisecond
 
 	started := make(chan struct{})
@@ -227,7 +228,7 @@ func TestRunJSON_BlockedCaptureTimesOutWithoutLeak(t *testing.T) {
 	var stopOnce sync.Once
 	stop := func() { stopOnce.Do(func() { close(release) }) }
 	var seq atomic.Int32
-	cmd.TestCaptureBody = func(ctx context.Context) error {
+	restore := cmd.SetTestCaptureBody(func(ctx context.Context) error {
 		if seq.Add(1) == 1 {
 			close(started)
 			<-ctx.Done()
@@ -237,10 +238,10 @@ func TestRunJSON_BlockedCaptureTimesOutWithoutLeak(t *testing.T) {
 		}
 		fmt.Fprintln(os.Stdout, "CALL-TWO")
 		return nil
-	}
+	})
 	t.Cleanup(func() {
 		stop()
-		cmd.TestCaptureBody = prevBody
+		restore()
 		runTimeout = prevTimeout
 	})
 
@@ -375,9 +376,61 @@ func TestRunJSON_CommandErrorDoesNotDispatchUnknown(t *testing.T) {
 		called = true
 		return "", nil
 	}
-	assertErrorCode(t, RunJSON(`["outlook"]`), "unknown_command")
+	assertErrorCode(t, RunJSON(`["bogus"]`), "unknown_command")
 	if called {
 		t.Fatal("unknown command was dispatched")
+	}
+}
+
+func TestBuildArgv_NewAllowedCommands(t *testing.T) {
+	for _, name := range []string{"outlook", "sounding", "briefing", "flood", "marine", "window"} {
+		argv, code, err := buildArgv([]string{name, "New Haven, IN"})
+		if err != nil {
+			t.Fatalf("buildArgv(%q): %s %v", name, code, err)
+		}
+		want := fmt.Sprintf("wx\x00%s\x00--json\x00New Haven, IN", name)
+		if strings.Join(argv, "\x00") != want {
+			t.Fatalf("argv = %q, want %s", argv, name)
+		}
+	}
+}
+
+func TestRunJSON_ConcurrentCallsWithoutGateSerialization(t *testing.T) {
+	prev := testDispatch
+	t.Cleanup(func() { testDispatch = prev })
+
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	testDispatch = func(ctx context.Context, argv []string) (string, error) {
+		entered <- struct{}{}
+		<-release
+		return `{"ok":true}`, nil
+	}
+
+	var wg sync.WaitGroup
+	outs := make([]string, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			outs[idx] = RunJSON(`["forecast","New Haven, IN"]`)
+		}(i)
+	}
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("expected concurrent RunJSON calls to enter simultaneously")
+		}
+	}
+	close(release)
+	wg.Wait()
+	for i, out := range outs {
+		if out != `{"ok":true}` {
+			t.Fatalf("out[%d] = %q", i, out)
+		}
 	}
 }
 

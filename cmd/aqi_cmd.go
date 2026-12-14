@@ -3,14 +3,12 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/airquality"
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
@@ -45,34 +43,11 @@ func runAQI(c *cli.Context) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 20*time.Second)
 	defer cancel()
 
-	cfg, _ := config.Load()
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
 
-	forceJSON := c.Bool("json")
-	noCache := c.Bool("no-cache")
-
-	var locParts []string
-	args := c.Args().Slice()
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--location" || arg == "-l":
-			if i+1 < len(args) {
-				locParts = append(locParts, args[i+1])
-				i++
-			}
-		case strings.HasPrefix(arg, "--location="):
-			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
-		case arg == "--json" || arg == "-j":
-			forceJSON = true
-		case arg == "--no-cache":
-			noCache = true
-		case !strings.HasPrefix(arg, "-"):
-			locParts = append(locParts, arg)
-		}
-	}
+	forceJSON := argBool(c, trailing, "json")
+	noCache := argBool(c, trailing, "no-cache")
 
 	var ch *cache.Cache
 	if noCache {
@@ -85,13 +60,7 @@ func runAQI(c *cli.Context) error {
 		}
 	}
 
-	locInput := c.String("location")
-	if locInput == "" && len(locParts) > 0 {
-		locInput = strings.Join(locParts, " ")
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
+	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
 
 	loc, err := location.Resolve(ctx, resolvedInput, ch)
@@ -99,13 +68,7 @@ func runAQI(c *cli.Context) error {
 		return err
 	}
 
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
+	persistRecent(cfgLoaded, loc.DisplayName)
 
 	aq, err := airquality.Fetch(ctx, loc.Lat, loc.Lon, ch)
 	if err != nil {
@@ -113,10 +76,10 @@ func runAQI(c *cli.Context) error {
 	}
 
 	payload := &models.AirQualityPayload{
-		Location:  loc.DisplayName,
-		Latitude:  loc.Lat,
-		Longitude: loc.Lon,
-		FetchedAt: time.Now().UTC(),
+		Location:   loc.DisplayName,
+		Latitude:   loc.Lat,
+		Longitude:  loc.Lon,
+		FetchedAt:  time.Now().UTC(),
 		AirQuality: aq,
 	}
 
@@ -129,7 +92,7 @@ func runAQI(c *cli.Context) error {
 		}
 	}
 
-	return output.RenderAQI(payload, output.AQIOptions{
+	return output.RenderAQITo(commandWriter(c), payload, output.AQIOptions{
 		ForceJSON: forceJSON,
 	})
 }

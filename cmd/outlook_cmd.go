@@ -2,15 +2,16 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/cpc"
 	"github.com/mwirges/wx/internal/location"
+	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
 	"github.com/mwirges/wx/internal/spc"
 )
@@ -88,132 +89,119 @@ func spcCommand() *cli.Command {
 }
 
 func outlookAction(c *cli.Context) error {
-	if c.Bool("spc") && !c.Bool("all") {
+	trailing, _ := parseSubcommandArgs(c)
+	wantAll := argBool(c, trailing, "all")
+	wantSPC := argBool(c, trailing, "spc")
+
+	if wantSPC && !wantAll {
 		return runSPC(c)
 	}
-	if c.Bool("all") {
-		if err := runSPC(c); err != nil {
-			return err
-		}
-		if !c.Bool("json") {
-			fmt.Println()
-		}
-		return runCPC(c)
+	if wantAll {
+		return runOutlookAll(c)
 	}
 	return runCPC(c)
 }
 
-func runCPC(c *cli.Context) error {
+func resolveOutlookContext(c *cli.Context, kind string) (context.Context, context.CancelFunc, location.Location, *cache.Cache, bool, error) {
 	ctx, cancel := context.WithTimeout(commandContext(c), 20*time.Second)
-	defer cancel()
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
 
-	cfg, _ := config.Load()
-
-	var (
-		ch  *cache.Cache
-		err error
-	)
-	if c.Bool("no-cache") {
+	var ch *cache.Cache
+	if argBool(c, trailing, "no-cache") {
 		ch = cache.NewNoOp()
 	} else {
+		var err error
 		ch, err = cache.New()
 		if err != nil {
 			ch = cache.NewNoOp()
 		}
 	}
 
-	locInput := c.String("location")
-	if locInput == "" && c.Args().Present() {
-		locInput = c.Args().First()
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
-
+	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
 	loc, err := location.Resolve(ctx, resolvedInput, ch)
 	if err != nil {
+		cancel()
+		return nil, nil, location.Location{}, nil, false, err
+	}
+	if loc.CountryCode != "US" {
+		cancel()
+		return nil, nil, location.Location{}, nil, false, fmt.Errorf("NOAA %s outlooks are only available for US locations (detected: %s)", kind, loc.CountryCode)
+	}
+	persistRecent(cfgLoaded, loc.DisplayName)
+	return ctx, cancel, loc, ch, argBool(c, trailing, "json"), nil
+}
+
+func runOutlookAll(c *cli.Context) error {
+	ctx, cancel, loc, ch, forceJSON, err := resolveOutlookContext(c, "SPC/CPC")
+	if err != nil {
 		return err
 	}
+	defer cancel()
 
-	if loc.CountryCode != "US" {
-		return fmt.Errorf("NOAA CPC outlooks are only available for US locations (detected: %s)", loc.CountryCode)
+	spcPayload, err := spc.FetchSPCOutlooks(ctx, loc, ch)
+	if err != nil {
+		return fmt.Errorf("fetching SPC outlooks: %w", err)
 	}
-
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
-
-	client := cpc.NewClient()
-	payload, err := client.FetchOutlooks(ctx, loc, ch)
+	cpcPayload, err := cpc.NewClient().FetchOutlooks(ctx, loc, ch)
 	if err != nil {
 		return fmt.Errorf("fetching CPC outlooks: %w", err)
 	}
 
-	opts := output.CPCOptions{
-		ForceJSON: c.Bool("json"),
+	w := commandWriter(c)
+	if forceJSON || !writerIsTTY(w) {
+		combined := struct {
+			Location string             `json:"location"`
+			SPC      *models.SPCPayload `json:"spc"`
+			CPC      *models.CPCPayload `json:"cpc"`
+		}{
+			Location: loc.DisplayName,
+			SPC:      spcPayload,
+			CPC:      cpcPayload,
+		}
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(combined)
 	}
 
-	return output.RenderCPC(payload, opts)
+	if err := output.RenderSPCTo(w, spcPayload, output.SPCOptions{ForcePretty: true}); err != nil {
+		return err
+	}
+	fmt.Fprintln(w)
+	return output.RenderCPCTo(w, cpcPayload, output.CPCOptions{ForcePretty: true})
 }
 
-func runSPC(c *cli.Context) error {
-	ctx, cancel := context.WithTimeout(commandContext(c), 20*time.Second)
-	defer cancel()
-
-	cfg, _ := config.Load()
-
-	var (
-		ch  *cache.Cache
-		err error
-	)
-	if c.Bool("no-cache") {
-		ch = cache.NewNoOp()
-	} else {
-		ch, err = cache.New()
-		if err != nil {
-			ch = cache.NewNoOp()
-		}
-	}
-
-	locInput := c.String("location")
-	if locInput == "" && c.Args().Present() {
-		locInput = c.Args().First()
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
-
-	resolvedInput := cfg.ResolveLocation(locInput)
-	loc, err := location.Resolve(ctx, resolvedInput, ch)
+func runCPC(c *cli.Context) error {
+	ctx, cancel, loc, ch, forceJSON, err := resolveOutlookContext(c, "CPC")
 	if err != nil {
 		return err
 	}
+	defer cancel()
 
-	if loc.CountryCode != "US" {
-		return fmt.Errorf("NOAA SPC outlooks are only available for US locations (detected: %s)", loc.CountryCode)
+	payload, err := cpc.NewClient().FetchOutlooks(ctx, loc, ch)
+	if err != nil {
+		return fmt.Errorf("fetching CPC outlooks: %w", err)
 	}
 
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
+	return output.RenderCPCTo(commandWriter(c), payload, output.CPCOptions{
+		ForceJSON: forceJSON,
+	})
+}
+
+func runSPC(c *cli.Context) error {
+	ctx, cancel, loc, ch, forceJSON, err := resolveOutlookContext(c, "SPC")
+	if err != nil {
+		return err
 	}
+	defer cancel()
 
 	payload, err := spc.FetchSPCOutlooks(ctx, loc, ch)
 	if err != nil {
 		return fmt.Errorf("fetching SPC outlooks: %w", err)
 	}
 
-	opts := output.SPCOptions{
-		ForceJSON: c.Bool("json"),
-	}
-
-	return output.RenderSPC(payload, opts)
+	return output.RenderSPCTo(commandWriter(c), payload, output.SPCOptions{
+		ForceJSON: forceJSON,
+	})
 }

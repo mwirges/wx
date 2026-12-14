@@ -571,3 +571,64 @@ func TestRadarProvider_LookupStation_Cached(t *testing.T) {
 		t.Errorf("HTTP calls = %d, want 1 (second should hit disk cache)", callCount)
 	}
 }
+
+func TestBoundingBox_ClampsPolesAndAntimeridian(t *testing.T) {
+	bb := boundingBox(89.5, -179.5, 500.0)
+	if bb.MinLat < -90 || bb.MaxLat > 90 {
+		t.Errorf("lat out of bounds: [%v, %v]", bb.MinLat, bb.MaxLat)
+	}
+	if bb.MinLon < -180 || bb.MaxLon > 180 {
+		t.Errorf("lon out of bounds: [%v, %v]", bb.MinLon, bb.MaxLon)
+	}
+	if bb.MinLat >= bb.MaxLat || bb.MinLon >= bb.MaxLon {
+		t.Errorf("degenerate bbox: %+v", bb)
+	}
+}
+
+func TestComputeDimensions_HighLatNoJump(t *testing.T) {
+	bb := radarBBox{MinLat: 84.5, MinLon: -1, MaxLat: 86.5, MaxLon: 1}
+	w, h := computeDimensions(bb, 800)
+	if w >= h {
+		t.Errorf("expected tall/narrow image at 85.5N (cosLat clamped to 0.1), got %dx%d", w, h)
+	}
+}
+
+func TestRadarProvider_RawUsesEPSG3857(t *testing.T) {
+	pngData := solidPNG(t, 0, 255, 0)
+	var gotCRS, gotBBox string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCRS = r.URL.Query().Get("CRS")
+		gotBBox = r.URL.Query().Get("BBOX")
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pngData)
+	}))
+	defer srv.Close()
+
+	p := &RadarProvider{wmsBase: srv.URL, iemBase: srv.URL, nwsAPIBase: srv.URL, imgCache: make(map[string]radarCacheEntry)}
+	loc := location.Location{Lat: 41.07, Lon: -85.14, CountryCode: "US"}
+	opts := radar.Options{
+		Product:  radar.ProductCompositeReflectivity,
+		RadiusKM: 200,
+		Raw:      true,
+		Pixels:   800,
+	}
+	frame, err := p.CurrentFrame(context.Background(), loc, opts, cache.NewNoOp())
+	if err != nil {
+		t.Fatalf("CurrentFrame raw: %v", err)
+	}
+	if gotCRS != "EPSG:3857" {
+		t.Errorf("CRS = %q, want EPSG:3857", gotCRS)
+	}
+	if gotBBox == "" || frame.BBox == nil {
+		t.Fatalf("missing bbox: query=%q frame=%v", gotBBox, frame.BBox)
+	}
+
+	// Unsupported raw product should be rejected cleanly in both CurrentFrame and RecentFrames.
+	optsBad := radar.Options{Product: radar.ProductStormRelativeVelocity, Raw: true, RadiusKM: 200}
+	if _, err := p.CurrentFrame(context.Background(), loc, optsBad, cache.NewNoOp()); err == nil {
+		t.Error("expected CurrentFrame raw error for storm-relative-velocity")
+	}
+	if _, err := p.RecentFrames(context.Background(), loc, optsBad, 3, cache.NewNoOp()); err == nil {
+		t.Error("expected RecentFrames raw error for storm-relative-velocity")
+	}
+}

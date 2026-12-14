@@ -42,7 +42,7 @@ func RenderClimateTo(w io.Writer, payload *models.ClimatePayload, opts ClimateOp
 		return fmt.Errorf("no climate data")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)

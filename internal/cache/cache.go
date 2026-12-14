@@ -76,7 +76,7 @@ func NewNoOp() *Cache {
 
 // Get deserializes cached data into v. Returns false if the entry is absent or expired.
 func (c *Cache) Get(key string, v any) bool {
-	if c.noop {
+	if c == nil || c.noop {
 		return false
 	}
 	data, err := os.ReadFile(c.keyToPath(key))
@@ -93,9 +93,9 @@ func (c *Cache) Get(key string, v any) bool {
 	return json.Unmarshal(env.Data, v) == nil
 }
 
-// Set serializes v with the given TTL and writes it to the cache.
+// Set serializes v with the given TTL and atomically writes it to the cache (mode 0600).
 func (c *Cache) Set(key string, v any, ttl time.Duration) error {
-	if c.noop {
+	if c == nil || c.noop {
 		return nil
 	}
 	raw, err := json.Marshal(v)
@@ -110,7 +110,104 @@ func (c *Cache) Set(key string, v any, ttl time.Duration) error {
 	if err != nil {
 		return fmt.Errorf("cache: marshal envelope: %w", err)
 	}
-	return os.WriteFile(c.keyToPath(key), data, 0o644)
+	tmp, err := os.CreateTemp(c.dir, ".cache-*.tmp")
+	if err != nil {
+		return fmt.Errorf("cache: create temp: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return fmt.Errorf("cache: chmod temp: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("cache: write temp: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("cache: close temp: %w", err)
+	}
+	if err := os.Rename(tmpName, c.keyToPath(key)); err != nil {
+		return fmt.Errorf("cache: rename: %w", err)
+	}
+	return nil
+}
+
+// Dir returns the cache directory path, or "" if nil/noop.
+func (c *Cache) Dir() string {
+	if c == nil || c.noop {
+		return ""
+	}
+	return c.dir
+}
+
+// PruneExpired removes expired cache entries (and stale orphaned temp files)
+// from the cache directory, returning the number of files removed.
+func (c *Cache) PruneExpired() (int, error) {
+	if c == nil || c.noop {
+		return 0, nil
+	}
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return 0, fmt.Errorf("cache: readdir: %w", err)
+	}
+	now := time.Now()
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		path := filepath.Join(c.dir, name)
+		if strings.HasPrefix(name, ".cache-") && strings.HasSuffix(name, ".tmp") {
+			if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > time.Hour {
+				if os.Remove(path) == nil {
+					removed++
+				}
+			}
+			continue
+		}
+		if !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var env envelope
+		if err := json.Unmarshal(data, &env); err != nil || now.After(env.Expires) {
+			if os.Remove(path) == nil {
+				removed++
+			}
+		}
+	}
+	return removed, nil
+}
+
+// Clear removes all cached JSON entries from the cache directory, returning the count removed.
+func (c *Cache) Clear() (int, error) {
+	if c == nil || c.noop {
+		return 0, nil
+	}
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return 0, fmt.Errorf("cache: readdir: %w", err)
+	}
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".cache-") {
+			continue
+		}
+		if os.Remove(filepath.Join(c.dir, name)) == nil {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 func (c *Cache) keyToPath(key string) string {

@@ -5,32 +5,92 @@ import (
 	"context"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/urfave/cli/v2"
+	"golang.org/x/term"
 )
 
-// captureGate is one token. A mutex cannot wake up when ctx ends, so a second
-// WxRunJSON call would sit in Lock until the timed-out command finally returned.
-// The token stays out until that command returns, which keeps its late stdout
-// in its own pipe instead of the next call's.
+// captureGate is one token used only for legacy os.Stdout capture (non-JSON
+// commands or TestCaptureBody). JSON calls write to a per-call bytes.Buffer
+// via app.Writer and run concurrently without acquiring captureGate.
 var captureGate = make(chan struct{}, 1)
 
 func init() {
 	captureGate <- struct{}{}
 }
 
-// TestCaptureBody, when set, replaces the CLI while the capture gate and the
-// stdout pipe are held. Tests use it to block a call or write captured output.
-// Production leaves it nil.
-var TestCaptureBody func(ctx context.Context) error
+var (
+	testCaptureMu sync.RWMutex
+	// TestCaptureBody, when set via SetTestCaptureBody, replaces the CLI while
+	// the capture gate and the stdout pipe are held. Production leaves it nil.
+	TestCaptureBody func(ctx context.Context) error
+)
+
+// SetTestCaptureBody safely sets TestCaptureBody and returns a restore func.
+func SetTestCaptureBody(fn func(ctx context.Context) error) func() {
+	testCaptureMu.Lock()
+	prev := TestCaptureBody
+	TestCaptureBody = fn
+	testCaptureMu.Unlock()
+	return func() {
+		testCaptureMu.Lock()
+		TestCaptureBody = prev
+		testCaptureMu.Unlock()
+	}
+}
+
+func getTestCaptureBody() func(ctx context.Context) error {
+	testCaptureMu.RLock()
+	fn := TestCaptureBody
+	testCaptureMu.RUnlock()
+	return fn
+}
+
+func commandWriter(c *cli.Context) io.Writer {
+	if c != nil && c.App != nil && c.App.Writer != nil {
+		return c.App.Writer
+	}
+	return os.Stdout
+}
+
+func writerIsTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok || f == nil {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
+}
+
+func hasJSONArg(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "--json", "-j", "--json=true", "-j=true":
+			return true
+		}
+	}
+	return false
+}
 
 // RunCaptured runs the wx CLI with args (argv[0] is the program name) and
 // returns everything the command wrote to stdout. The process does not exit.
-// ctx cancels the command when the caller sets a deadline. Waiting for the
-// capture gate stops when ctx ends.
+// ctx cancels the command when the caller sets a deadline.
+//
+// JSON commands write directly into a per-call buffer via app.Writer without
+// touching process-wide os.Stdout, allowing concurrent WxRunJSON calls.
 func RunCaptured(ctx context.Context, args []string) (stdout string, err error) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+
+	captureBody := getTestCaptureBody()
+	if captureBody == nil && hasJSONArg(args) {
+		var buf bytes.Buffer
+		app := newJSONApp()
+		app.Writer = &buf
+		app.ErrWriter = os.Stderr
+		err = app.RunContext(ctx, args)
+		return buf.String(), err
 	}
 
 	select {
@@ -74,8 +134,8 @@ func RunCaptured(ctx context.Context, args []string) (stdout string, err error) 
 	}
 	defer closePipe()
 
-	if TestCaptureBody != nil {
-		err = TestCaptureBody(ctx)
+	if captureBody != nil {
+		err = captureBody(ctx)
 	} else {
 		app := NewApp()
 		app.Writer = w

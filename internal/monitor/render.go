@@ -22,23 +22,23 @@ const (
 
 // Styles (aligned with WxGlassTheme telemetry tokens).
 var (
-	styleTitle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#38E1FF"))
-	styleLoc      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F3F8FF"))
-	styleUpdated  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1"))
-	styleSep      = lipgloss.NewStyle().Foreground(lipgloss.Color("239"))
-	styleLabel    = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1"))
-	styleValue    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F8FF"))
-	styleDesc     = lipgloss.NewStyle().Foreground(lipgloss.Color("#B4C5DF")).Italic(true)
-	styleInputKey = lipgloss.NewStyle().Foreground(lipgloss.Color("#38E1FF")).Bold(true)
-	styleInputVal = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F8FF"))
-	styleInputErr = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF3B56"))
-	styleErr      = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF3B56"))
+	styleTitle       = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#38E1FF"))
+	styleLoc         = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F3F8FF"))
+	styleUpdated     = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1"))
+	styleSep         = lipgloss.NewStyle().Foreground(lipgloss.Color("239"))
+	styleLabel       = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1"))
+	styleValue       = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F8FF"))
+	styleDesc        = lipgloss.NewStyle().Foreground(lipgloss.Color("#B4C5DF")).Italic(true)
+	styleInputKey    = lipgloss.NewStyle().Foreground(lipgloss.Color("#38E1FF")).Bold(true)
+	styleInputVal    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F8FF"))
+	styleInputErr    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF3B56"))
+	styleErr         = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF3B56"))
 	styleAlert       = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F3F8FF")).Background(lipgloss.Color("#991B2E"))
 	styleCPCBanner   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F3F8FF")).Background(lipgloss.Color("#143656"))
 	styleChaseBanner = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F3F8FF")).Background(lipgloss.Color("#6B3E0A"))
 	styleHelpKey     = lipgloss.NewStyle().Foreground(lipgloss.Color("#38E1FF")).Bold(true)
 	styleHelpDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1"))
-	styleLoading  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1")).Italic(true)
+	styleLoading     = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1")).Italic(true)
 
 	styleForecastHeader = lipgloss.NewStyle().Foreground(lipgloss.Color("#8CA1C1"))
 	styleForecastHigh   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5A623")).Bold(true)
@@ -639,8 +639,8 @@ func (m MonitorModel) renderHelpBar() string {
 		}
 		parts = []string{
 			key.Render("r") + dim.Render(":refresh"),
-			key.Render("R") + dim.Render(":" + radarLabel),
-			key.Render("H") + dim.Render(":" + hourlyLabel),
+			key.Render("R") + dim.Render(":"+radarLabel),
+			key.Render("H") + dim.Render(":"+hourlyLabel),
 			key.Render("l") + dim.Render(":location"),
 		}
 		if len(m.chaseClusters) > 0 {

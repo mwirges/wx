@@ -4,7 +4,7 @@ import "time"
 
 // CPCOutlookItem represents a single CPC horizon outlook (6-10 Day or 8-14 Day).
 type CPCOutlookItem struct {
-	Horizon           string    `json:"horizon"`            // "6-10 Day", "8-14 Day"
+	Horizon           string    `json:"horizon"` // "6-10 Day", "8-14 Day"
 	StartDate         time.Time `json:"start_date"`
 	EndDate           time.Time `json:"end_date"`
 	TempCategory      string    `json:"temp_category"`      // "Above", "Below", "Normal", "Equal Chances"

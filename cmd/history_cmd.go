@@ -3,15 +3,11 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/history"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/output"
@@ -58,64 +54,19 @@ func runHistory(c *cli.Context) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 20*time.Second)
 	defer cancel()
 
-	// Load user config
-	cfg, err := config.Load()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
-		cfg = &config.Config{}
-	}
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
 
-	days := c.Int("days")
-	if days <= 0 {
-		days = 7
-	}
-
-	units := c.String("units")
-	if !c.IsSet("units") && cfg.Units != "" {
-		units = cfg.Units
-	}
-
-	forceJSON := c.Bool("json")
-	noCache := c.Bool("no-cache")
-
-	// Parse arguments in case flags were passed after positional location argument
-	var locParts []string
-	args := c.Args().Slice()
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--days" || arg == "-d":
-			if i+1 < len(args) {
-				if v, err := strconv.Atoi(args[i+1]); err == nil && v > 0 {
-					days = v
-				}
-				i++
-			}
-		case strings.HasPrefix(arg, "--days="):
-			if v, err := strconv.Atoi(strings.TrimPrefix(arg, "--days=")); err == nil && v > 0 {
-				days = v
-			}
-		case arg == "--units" || arg == "-u":
-			if i+1 < len(args) {
-				units = args[i+1]
-				i++
-			}
-		case strings.HasPrefix(arg, "--units="):
-			units = strings.TrimPrefix(arg, "--units=")
-		case arg == "--json" || arg == "-j":
-			forceJSON = true
-		case arg == "--no-cache":
-			noCache = true
-		case !strings.HasPrefix(arg, "-"):
-			locParts = append(locParts, arg)
-		}
-	}
+	days := argInt(c, trailing, "days", 7)
+	forceJSON := argBool(c, trailing, "json")
+	noCache := argBool(c, trailing, "no-cache")
 
 	// Build cache
 	var ch *cache.Cache
 	if noCache {
 		ch = cache.NewNoOp()
 	} else {
+		var err error
 		ch, err = cache.New()
 		if err != nil {
 			return fmt.Errorf("cache init: %w", err)
@@ -123,13 +74,7 @@ func runHistory(c *cli.Context) error {
 	}
 
 	// Location resolution
-	locInput := c.String("location")
-	if locInput == "" && len(locParts) > 0 {
-		locInput = strings.Join(locParts, " ")
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
+	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
 
 	loc, err := location.Resolve(ctx, resolvedInput, ch)
@@ -137,14 +82,8 @@ func runHistory(c *cli.Context) error {
 		return err
 	}
 
-	// Track in recents
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
+	persistRecent(cfgLoaded, loc.DisplayName)
+	units := argUnits(c, trailing, cfg, resolvedInput, locInput, loc.DisplayName)
 
 	hist, err := history.Fetch(ctx, loc.Lat, loc.Lon, days, ch)
 	if err != nil {
@@ -161,7 +100,7 @@ func runHistory(c *cli.Context) error {
 		}
 	}
 
-	return output.RenderHistory(hist, output.HistoryOptions{
+	return output.RenderHistoryTo(commandWriter(c), hist, output.HistoryOptions{
 		ForceJSON: forceJSON,
 		Units:     units,
 	})

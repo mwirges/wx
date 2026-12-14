@@ -149,6 +149,23 @@ var nexradStations = []Station{
 	{"KVTX", "Los Angeles", 34.4117, -119.1792},
 	{"KVWX", "Evansville", 38.2603, -87.7247},
 	{"KYUX", "Yuma", 32.4953, -114.6567},
+	// Alaska
+	{"PABC", "Bethel AK", 60.7919, -161.8764},
+	{"PACG", "Sitka/Biorka Island AK", 56.8528, -135.5292},
+	{"PAEC", "Nome AK", 64.5114, -165.2950},
+	{"PAHG", "Kenai/Anchorage AK", 60.7259, -151.3515},
+	{"PAIH", "Middleton Island AK", 59.4608, -146.3034},
+	{"PAKC", "King Salmon AK", 58.6794, -156.6294},
+	{"PAPD", "Fairbanks/Pedro Dome AK", 65.0351, -147.5014},
+	// Hawaii
+	{"PHKI", "South Kauai HI", 21.8939, -159.5525},
+	{"PHKM", "Kohala/Kamuela HI", 20.1253, -155.7778},
+	{"PHMO", "Molokai HI", 21.1328, -157.1803},
+	{"PHWA", "South Shore HI", 19.0950, -155.5689},
+	// Puerto Rico
+	{"TJUA", "San Juan PR", 18.1157, -66.0782},
+	// Guam
+	{"PGUA", "Andersen AFB GU", 13.4558, 144.8111},
 }
 
 // NearestStation returns the NEXRAD station closest to the given coordinates.

@@ -23,16 +23,22 @@ func TestResolveLatLonAcceptsCommaForm(t *testing.T) {
 	restore := trapDo(t, &nominatimDo)
 	defer restore()
 	cases := []struct {
-		in  string
-		lat float64
-		lon float64
+		in          string
+		lat         float64
+		lon         float64
+		wantCountry string
 	}{
-		{"41.07,-85.14", 41.07, -85.14},
-		{"  41.07 , -85.14  ", 41.07, -85.14},
-		{"41.07,\t-85.14", 41.07, -85.14},
-		{"-90,-180", -90, -180},
-		{"90,180", 90, 180},
-		{"+41.07,-85.14", 41.07, -85.14},
+		{"41.07,-85.14", 41.07, -85.14, "US"},
+		{"  41.07 , -85.14  ", 41.07, -85.14, "US"},
+		{"41.07,\t-85.14", 41.07, -85.14, "US"},
+		{"61.22,-149.90", 61.22, -149.90, "US"}, // Anchorage, AK
+		{"21.31,-157.86", 21.31, -157.86, "US"}, // Honolulu, HI
+		{"18.47,-66.11", 18.47, -66.11, "US"},   // San Juan, PR
+		{"13.44,144.79", 13.44, 144.79, "US"},   // Hagatna, GU
+		{"48.85,2.35", 48.85, 2.35, ""},         // Paris, FR
+		{"-90,-180", -90, -180, ""},
+		{"90,180", 90, 180, ""},
+		{"+41.07,-85.14", 41.07, -85.14, "US"},
 	}
 	for _, tc := range cases {
 		loc, err := Resolve(context.Background(), tc.in, nopCache{})
@@ -42,8 +48,8 @@ func TestResolveLatLonAcceptsCommaForm(t *testing.T) {
 		if loc.Lat < tc.lat-1e-9 || loc.Lat > tc.lat+1e-9 || loc.Lon < tc.lon-1e-9 || loc.Lon > tc.lon+1e-9 {
 			t.Fatalf("Resolve(%q) = %v,%v want %v,%v", tc.in, loc.Lat, loc.Lon, tc.lat, tc.lon)
 		}
-		if loc.CountryCode != "" {
-			t.Fatalf("Resolve(%q) country = %q, want empty (no geocoder)", tc.in, loc.CountryCode)
+		if loc.CountryCode != tc.wantCountry {
+			t.Fatalf("Resolve(%q) country = %q, want %q (no geocoder)", tc.in, loc.CountryCode, tc.wantCountry)
 		}
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
@@ -59,45 +58,37 @@ func runTropics(c *cli.Context) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 25*time.Second)
 	defer cancel()
 
-	cfg, _ := config.Load()
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
 
-	locInput := c.String("location")
-	if locInput == "" && c.NArg() > 0 {
-		locInput = c.Args().First()
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
+	locInput := argLocation(c, trailing, pos, cfg)
+	resolvedInput := cfg.ResolveLocation(locInput)
 
-	units := c.String("units")
-	if units == "" {
-		units = cfg.Units
-	}
-	if units == "" {
-		units = "imperial"
-	}
-
-	noCache := c.Bool("no-cache")
+	noCache := argBool(c, trailing, "no-cache")
 	var diskCache *cache.Cache
 	if !noCache {
 		diskCache, _ = cache.New()
 	}
 
 	var resolvedLoc *location.Location
-	if strings.TrimSpace(locInput) != "" {
+	if strings.TrimSpace(resolvedInput) != "" {
 		var cacher location.Cacher
 		if diskCache != nil {
 			cacher = diskCache
 		} else {
 			cacher = cache.NewNoOp()
 		}
-		if resolved, err := location.Resolve(ctx, locInput, cacher); err == nil {
+		if resolved, err := location.Resolve(ctx, resolvedInput, cacher); err == nil {
 			resolvedLoc = &resolved
+			persistRecent(cfgLoaded, resolved.DisplayName)
 		}
 	}
+
+	locLabel := ""
+	if resolvedLoc != nil {
+		locLabel = resolvedLoc.DisplayName
+	}
+	units := argUnits(c, trailing, cfg, resolvedInput, locInput, locLabel)
 
 	cacheKey := "tropics:global"
 	if resolvedLoc != nil {
@@ -126,7 +117,7 @@ func runTropics(c *cli.Context) error {
 	}
 
 	// Filter by storm if requested
-	filterStorm := strings.TrimSpace(c.String("storm"))
+	filterStorm := strings.TrimSpace(argString(c, trailing, "storm"))
 	if filterStorm != "" {
 		var matched []models.TropicalStorm
 		for _, s := range report.Storms {
@@ -141,21 +132,16 @@ func runTropics(c *cli.Context) error {
 		report.TotalActive = len(matched)
 	}
 
-	locLabel := ""
-	if resolvedLoc != nil {
-		locLabel = resolvedLoc.DisplayName
-	}
-
 	payload := &models.TropicsPayload{
 		Location: locLabel,
 		Tropics:  report,
 	}
 
 	opts := output.TropicsOptions{
-		ForceJSON:   c.Bool("json"),
-		ForcePretty: c.Bool("force-pretty"),
+		ForceJSON:   argBool(c, trailing, "json"),
+		ForcePretty: argBool(c, trailing, "force-pretty"),
 		Units:       units,
 	}
 
-	return output.RenderTropics(payload, opts)
+	return output.RenderTropicsTo(commandWriter(c), payload, opts)
 }

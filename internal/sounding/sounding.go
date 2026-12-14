@@ -141,7 +141,7 @@ func (cl *Client) fetchSPCSounding(ctx context.Context, stn Station, lat, lon fl
 			continue
 		}
 
-		rawText, err := io.ReadAll(resp.Body)
+		rawText, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
 		if err != nil {
 			lastErr = err
@@ -186,7 +186,7 @@ func (cl *Client) discoverSPCCycles(ctx context.Context) ([]string, error) {
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -576,7 +576,8 @@ func (cl *Client) fetchOpenMeteoSounding(ctx context.Context, lat, lon float64, 
 	}
 
 	// Calculate 0-6km bulk shear from 10m to 500hPa (~5.5km)
-	if len(h.WindSpeed10m) > 0 && len(h.WindSpeed500hPa) > 0 {
+	if len(h.WindSpeed10m) > 0 && len(h.WindDirection10m) > 0 &&
+		len(h.WindSpeed500hPa) > 0 && len(h.WindDirection500hPa) > 0 {
 		s0 := h.WindSpeed10m[0] / 1.852 // to kt
 		d0 := h.WindDirection10m[0]
 		s6 := h.WindSpeed500hPa[0] / 1.852 // to kt
@@ -587,7 +588,8 @@ func (cl *Client) fetchOpenMeteoSounding(ctx context.Context, lat, lon float64, 
 	}
 
 	// Calculate 0-1km bulk shear from 10m to 925hPa (~800m)
-	if len(h.WindSpeed10m) > 0 && len(h.WindSpeed925hPa) > 0 {
+	if len(h.WindSpeed10m) > 0 && len(h.WindDirection10m) > 0 &&
+		len(h.WindSpeed925hPa) > 0 && len(h.WindDirection925hPa) > 0 {
 		s0 := h.WindSpeed10m[0] / 1.852
 		d0 := h.WindDirection10m[0]
 		s1 := h.WindSpeed925hPa[0] / 1.852

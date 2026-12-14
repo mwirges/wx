@@ -2,8 +2,10 @@ package config
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -435,5 +437,51 @@ func TestConfig_Provider(t *testing.T) {
 	// Unset location falls back to global
 	if p := cfg.GetEffectiveProvider("Chicago"); p != "nws" {
 		t.Errorf("GetEffectiveProvider(Chicago) = %q, want %q", p, "nws")
+	}
+}
+
+func TestUpdate_PreservesMalformedConfigAndConcurrentSafe(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	malformed := []byte(`{ broken json`)
+	if err := os.WriteFile(path, malformed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(path, func(c *Config) bool {
+		return c.AddRecent("Fort Wayne, IN")
+	}); err == nil {
+		t.Fatal("expected error when updating malformed config")
+	}
+	gotRaw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotRaw) != string(malformed) {
+		t.Fatalf("malformed config was overwritten: %q", string(gotRaw))
+	}
+
+	// Valid concurrent updates should all complete cleanly without corrupting JSON.
+	concPath := filepath.Join(t.TempDir(), "conc.json")
+	if err := Save(concPath, &Config{DefaultLocation: "Home"}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			if err := Update(concPath, func(c *Config) bool {
+				return c.AddRecent(fmt.Sprintf("City-%d", idx))
+			}); err != nil {
+				t.Errorf("concurrent Update: %v", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	cfg, err := LoadFrom(concPath)
+	if err != nil {
+		t.Fatalf("LoadFrom after concurrent updates: %v", err)
+	}
+	if cfg.DefaultLocation != "Home" || len(cfg.RecentLocations) != 8 {
+		t.Fatalf("unexpected config after concurrent updates: %+v", cfg)
 	}
 }

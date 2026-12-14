@@ -27,6 +27,26 @@ set_build_number() {
     /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${build}" "$file"
 }
 
+bump_build_number() {
+  local cur="$1"
+  if [[ "$cur" =~ ^[0-9]+$ ]]; then
+    echo "$((10#$cur + 1))"
+  elif [[ "$cur" =~ ^(.*)\.([0-9]+)$ ]]; then
+    echo "${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]} + 1))"
+  else
+    echo "1"
+  fi
+}
+
+sed_inplace() {
+  local expr="$1"
+  local file="$2"
+  local tmp
+  tmp="$(mktemp)"
+  sed -E "$expr" "$file" > "$tmp"
+  mv "$tmp" "$file"
+}
+
 CURRENT_VERSION="1.0.0"
 if [[ -f "$VERSION_FILE" ]]; then
   CURRENT_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
@@ -104,7 +124,7 @@ if [[ -f "$PLIST_FILE" ]]; then
   # Read current CFBundleVersion
   CURRENT_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST_FILE" 2>/dev/null || echo "1")"
   if [[ "$INCREMENT_BUILD" == "true" ]]; then
-    NEW_BUILD=$((CURRENT_BUILD + 1))
+    NEW_BUILD="$(bump_build_number "$CURRENT_BUILD")"
   else
     NEW_BUILD="${CURRENT_BUILD}"
   fi
@@ -121,7 +141,7 @@ for ios_plist in "$IOS_APP_PLIST" "$IOS_WIDGET_PLIST"; do
 done
 CURRENT_IOS_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$IOS_APP_PLIST" 2>/dev/null || echo "0")"
 if [[ "$INCREMENT_BUILD" == "true" ]]; then
-  NEW_IOS_BUILD=$((CURRENT_IOS_BUILD + 1))
+  NEW_IOS_BUILD="$(bump_build_number "$CURRENT_IOS_BUILD")"
 else
   NEW_IOS_BUILD="${CURRENT_IOS_BUILD}"
 fi
@@ -134,8 +154,8 @@ echo "==> iOS app and widget set to ${NEW_VERSION} (${NEW_IOS_BUILD})"
 # 5. Update README.md release download links and badges
 if [[ -f "$README_FILE" ]]; then
   # Replace download links for versioned dmg
-  sed -i '' -E "s|wx-[0-9]+\.[0-9]+\.[0-9]+\.dmg|wx-${NEW_VERSION}.dmg|g" "$README_FILE"
-  sed -i '' -E "s|releases/download/v[0-9]+\.[0-9]+\.[0-9]+/|releases/download/v${NEW_VERSION}/|g" "$README_FILE"
+  sed_inplace "s|wx-[0-9]+\.[0-9]+\.[0-9]+\.dmg|wx-${NEW_VERSION}.dmg|g" "$README_FILE"
+  sed_inplace "s|releases/download/v[0-9]+\.[0-9]+\.[0-9]+/|releases/download/v${NEW_VERSION}/|g" "$README_FILE"
 fi
 
 echo "==> Version files updated successfully to ${NEW_VERSION}"

@@ -347,4 +347,3 @@ func TestFetchNationalMaxRisk(t *testing.T) {
 		t.Errorf("maxRisk.DN = %d, want 5", maxRisk.DN)
 	}
 }
-

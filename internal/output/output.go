@@ -1,6 +1,7 @@
 package output
 
 import (
+	"io"
 	"os"
 
 	"golang.org/x/term"
@@ -28,28 +29,38 @@ type RenderData struct {
 	Freshness  Freshness
 }
 
-var isTTY bool
-
-func init() {
-	isTTY = term.IsTerminal(int(os.Stdout.Fd()))
+func writerIsTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok || f == nil {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
 }
 
-// Render dispatches to JSON, template, short, or pretty (TTY) output.
+// Render dispatches to JSON, template, short, or pretty (TTY) output on os.Stdout.
 func Render(data RenderData, opts RenderOptions) error {
+	return RenderTo(os.Stdout, data, opts)
+}
+
+// RenderTo dispatches to JSON, template, short, or pretty (TTY) output on w.
+func RenderTo(w io.Writer, data RenderData, opts RenderOptions) error {
+	if w == nil {
+		w = os.Stdout
+	}
 	if data.Conditions != nil && data.Freshness.ObservedAt.IsZero() && !data.Conditions.ObservedAt.IsZero() {
 		data.Freshness.ObservedAt = data.Conditions.ObservedAt
 	}
 	if opts.ForceJSON {
-		return renderJSON(data, opts)
+		return renderJSONTo(w, data, opts)
 	}
 	if opts.Template != "" {
-		return renderTemplate(data, opts)
+		return renderTemplateTo(w, data, opts)
 	}
 	if opts.Short {
-		return renderShort(data, opts)
+		return renderShortTo(w, data, opts)
 	}
-	if !isTTY {
-		return renderJSON(data, opts)
+	if !writerIsTTY(w) {
+		return renderJSONTo(w, data, opts)
 	}
-	return renderPretty(data, opts)
+	return renderPrettyTo(w, data, opts)
 }

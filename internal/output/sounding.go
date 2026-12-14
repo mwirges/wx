@@ -43,7 +43,7 @@ func RenderSoundingTo(w io.Writer, payload *models.SoundingPayload, opts Soundin
 		return fmt.Errorf("sounding: empty payload")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)

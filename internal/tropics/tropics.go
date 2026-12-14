@@ -114,7 +114,7 @@ func (c *Client) FetchTropics(ctx context.Context, loc *location.Location) (*mod
 		return nil, fmt.Errorf("NHC current storms returned status %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read NHC response: %w", err)
 	}
@@ -258,12 +258,15 @@ func (c *Client) enrichWithAdvisory(ctx context.Context, storm *models.TropicalS
 	req.Header.Set("User-Agent", "wx-cli/1.0")
 
 	resp, err := c.httpClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	if err != nil {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return
 	}
@@ -340,12 +343,15 @@ func (c *Client) fetchDisturbances(ctx context.Context, url, basin string) []mod
 	req.Header.Set("User-Agent", "wx-cli/1.0")
 
 	resp, err := c.httpClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	if err != nil {
 		return nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return nil
 	}

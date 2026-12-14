@@ -159,4 +159,3 @@ func TestClient_Fetch_MockSPC(t *testing.T) {
 		t.Errorf("expected CAPE 2450, got %v", report.Indices.SBCAPE)
 	}
 }
-

@@ -39,7 +39,7 @@ func RenderChaseTo(w io.Writer, payload *models.ChasePayload, opts ChaseOptions)
 		return fmt.Errorf("no chase payload data")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)
@@ -158,7 +158,7 @@ func RenderClusterDetail(w io.Writer, c *models.StormCluster, opts ChaseOptions)
 		return fmt.Errorf("cluster is nil")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(c)

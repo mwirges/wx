@@ -25,16 +25,16 @@ type AlertCell struct {
 
 // StormCluster groups adjacent, contiguous active alerts into a synoptic weather system.
 type StormCluster struct {
-	ID            int            `json:"id"`
-	Name          string         `json:"name"`
-	States        []string       `json:"states"`
-	CenterLat     float64        `json:"center_lat"`
-	CenterLon     float64        `json:"center_lon"`
-	NearestRadar  string         `json:"nearest_radar"`
-	TotalAlerts   int            `json:"total_alerts"`
-	Score         int            `json:"score"`
-	HazardsCount  map[string]int `json:"hazards_count"`
-	PrimaryHazard string         `json:"primary_hazard"`
+	ID              int            `json:"id"`
+	Name            string         `json:"name"`
+	States          []string       `json:"states"`
+	CenterLat       float64        `json:"center_lat"`
+	CenterLon       float64        `json:"center_lon"`
+	NearestRadar    string         `json:"nearest_radar"`
+	TotalAlerts     int            `json:"total_alerts"`
+	Score           int            `json:"score"`
+	HazardsCount    map[string]int `json:"hazards_count"`
+	PrimaryHazard   string         `json:"primary_hazard"`
 	SPCRisk         string         `json:"spc_risk,omitempty"`
 	MCDWatch        string         `json:"mcd_watch,omitempty"`
 	SoundingStation string         `json:"sounding_station,omitempty"`

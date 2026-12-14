@@ -80,7 +80,7 @@ func TestFormatShort_Metric(t *testing.T) {
 }
 
 func TestFormatShort_FeelsLike(t *testing.T) {
-	tempC := 35.0 // 95°F
+	tempC := 35.0     // 95°F
 	heatIndex := 40.0 // 104°F
 	data := RenderData{
 		Conditions: &models.CurrentConditions{

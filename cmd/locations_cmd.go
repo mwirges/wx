@@ -47,7 +47,7 @@ func locationsCommand() *cli.Command {
 					&cli.StringFlag{
 						Name:    "radar-product",
 						Aliases: []string{"p", "product"},
-						Usage:   "default radar product (composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops)",
+						Usage:   "default radar product (composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops, precip-type, one-hour-precip, storm-total-precip)",
 					},
 					&cli.Float64Flag{
 						Name:    "radar-radius",
@@ -75,7 +75,7 @@ func locationsCommand() *cli.Command {
 					&cli.StringFlag{
 						Name:    "radar-product",
 						Aliases: []string{"p", "product"},
-						Usage:   "default radar product: composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops",
+						Usage:   "default radar product: composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops, precip-type, one-hour-precip, storm-total-precip",
 					},
 					&cli.Float64Flag{
 						Name:    "radar-radius",
@@ -316,7 +316,7 @@ func locationsAdd(c *cli.Context) error {
 		}
 		if flags.hasProduct {
 			if flags.radarProduct != "" && !isValidRadarProduct(flags.radarProduct) {
-				return fmt.Errorf("invalid radar product %q (valid: composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops)", flags.radarProduct)
+				return fmt.Errorf("invalid radar product %q (valid: composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops, precip-type, one-hour-precip, storm-total-precip)", flags.radarProduct)
 			}
 			settings.DefaultRadarProduct = flags.radarProduct
 		}
@@ -403,7 +403,7 @@ func locationsConfig(c *cli.Context) error {
 	}
 	if flags.hasProduct {
 		if flags.radarProduct != "" && !isValidRadarProduct(flags.radarProduct) {
-			return fmt.Errorf("invalid radar product %q (valid: composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops)", flags.radarProduct)
+			return fmt.Errorf("invalid radar product %q (valid: composite-reflectivity, base-reflectivity, storm-relative-velocity, echo-tops, precip-type, one-hour-precip, storm-total-precip)", flags.radarProduct)
 		}
 		settings.DefaultRadarProduct = flags.radarProduct
 	}
@@ -425,7 +425,8 @@ func locationsConfig(c *cli.Context) error {
 
 func isValidRadarProduct(p string) bool {
 	switch p {
-	case "composite-reflectivity", "base-reflectivity", "storm-relative-velocity", "echo-tops":
+	case "composite-reflectivity", "base-reflectivity", "storm-relative-velocity", "echo-tops",
+		"precip-type", "one-hour-precip", "storm-total-precip":
 		return true
 	default:
 		return false

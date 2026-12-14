@@ -2,10 +2,7 @@ package openmeteo
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"time"
 
 	"github.com/mwirges/wx/internal/cache"
@@ -76,27 +73,9 @@ func (p *Provider) fetchDailyForecast(ctx context.Context, loc location.Location
 		p.baseURL, loc.Lat, loc.Lon,
 	)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("openmeteo: build daily forecast request: %w", err)
-	}
-	req.Header.Set("User-Agent", "wx/1.0 (github.com/mwirges/wx)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("openmeteo: daily forecast: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("openmeteo: HTTP %d: %s", resp.StatusCode, string(body))
-	}
-
 	var data dailyForecastResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return nil, fmt.Errorf("openmeteo: decode daily forecast: %w", err)
+	if err := p.getJSON(ctx, reqURL, &data); err != nil {
+		return nil, fmt.Errorf("openmeteo: daily forecast: %w", err)
 	}
 
 	tz, err := time.LoadLocation(data.Timezone)
@@ -109,18 +88,15 @@ func (p *Provider) fetchDailyForecast(ctx context.Context, loc location.Location
 
 	for i, unixTime := range data.Daily.Time {
 		dayStart := time.Unix(unixTime, 0).In(tz)
-		dayEnd := dayStart.Add(18 * time.Hour)    // 6 PM local
-		nightEnd := dayStart.Add(30 * time.Hour)  // 6 AM next day
+		dayEnd := dayStart.Add(18 * time.Hour)   // 6 PM local
+		nightEnd := dayStart.Add(30 * time.Hour) // 6 AM next day
 
-		var pop *float64
-		if i < len(data.Daily.PrecipitationProbabilityMax) {
-			val := data.Daily.PrecipitationProbabilityMax[i]
-			pop = &val
-		}
-
-		desc := wmoToDescription(data.Daily.WeatherCode[i])
-		windKPH := data.Daily.WindSpeed10mMax[i]
-		windDir := degreesToCompass(data.Daily.WindDirection10mDominant[i])
+		pop := sliceOptFloat(data.Daily.PrecipitationProbabilityMax, i)
+		desc := wmoToDescription(sliceInt(data.Daily.WeatherCode, i))
+		windKPH := sliceFloat(data.Daily.WindSpeed10mMax, i)
+		windDir := degreesToCompass(sliceFloat(data.Daily.WindDirection10mDominant, i))
+		tempMax := sliceFloat(data.Daily.Temperature2mMax, i)
+		tempMin := sliceFloat(data.Daily.Temperature2mMin, i)
 
 		if i == 0 {
 			// Today: if already past 6 PM, only emit Tonight
@@ -130,11 +106,11 @@ func (p *Provider) fetchDailyForecast(ctx context.Context, loc location.Location
 					StartTime:                  dayStart,
 					EndTime:                    dayEnd,
 					IsDaytime:                  true,
-					TempC:                      data.Daily.Temperature2mMax[i],
+					TempC:                      tempMax,
 					WindKPH:                    windKPH,
 					WindDir:                    windDir,
 					ShortDesc:                  desc,
-					DetailedDesc:               fmt.Sprintf("High around %.0f°C. Winds %s at %.0f km/h.", data.Daily.Temperature2mMax[i], windDir, windKPH),
+					DetailedDesc:               fmt.Sprintf("High around %.0f°C. Winds %s at %.0f km/h.", tempMax, windDir, windKPH),
 					ProbabilityOfPrecipitation: pop,
 				})
 			}
@@ -143,11 +119,11 @@ func (p *Provider) fetchDailyForecast(ctx context.Context, loc location.Location
 				StartTime:                  dayEnd,
 				EndTime:                    nightEnd,
 				IsDaytime:                  false,
-				TempC:                      data.Daily.Temperature2mMin[i],
+				TempC:                      tempMin,
 				WindKPH:                    windKPH,
 				WindDir:                    windDir,
 				ShortDesc:                  desc,
-				DetailedDesc:               fmt.Sprintf("Low around %.0f°C. Winds %s at %.0f km/h.", data.Daily.Temperature2mMin[i], windDir, windKPH),
+				DetailedDesc:               fmt.Sprintf("Low around %.0f°C. Winds %s at %.0f km/h.", tempMin, windDir, windKPH),
 				ProbabilityOfPrecipitation: pop,
 			})
 		} else {
@@ -157,11 +133,11 @@ func (p *Provider) fetchDailyForecast(ctx context.Context, loc location.Location
 				StartTime:                  dayStart,
 				EndTime:                    dayEnd,
 				IsDaytime:                  true,
-				TempC:                      data.Daily.Temperature2mMax[i],
+				TempC:                      tempMax,
 				WindKPH:                    windKPH,
 				WindDir:                    windDir,
 				ShortDesc:                  desc,
-				DetailedDesc:               fmt.Sprintf("High around %.0f°C. Winds %s at %.0f km/h.", data.Daily.Temperature2mMax[i], windDir, windKPH),
+				DetailedDesc:               fmt.Sprintf("High around %.0f°C. Winds %s at %.0f km/h.", tempMax, windDir, windKPH),
 				ProbabilityOfPrecipitation: pop,
 			})
 			periods = append(periods, models.Period{
@@ -169,11 +145,11 @@ func (p *Provider) fetchDailyForecast(ctx context.Context, loc location.Location
 				StartTime:                  dayEnd,
 				EndTime:                    nightEnd,
 				IsDaytime:                  false,
-				TempC:                      data.Daily.Temperature2mMin[i],
+				TempC:                      tempMin,
 				WindKPH:                    windKPH,
 				WindDir:                    windDir,
 				ShortDesc:                  desc,
-				DetailedDesc:               fmt.Sprintf("Low around %.0f°C. Winds %s at %.0f km/h.", data.Daily.Temperature2mMin[i], windDir, windKPH),
+				DetailedDesc:               fmt.Sprintf("Low around %.0f°C. Winds %s at %.0f km/h.", tempMin, windDir, windKPH),
 				ProbabilityOfPrecipitation: pop,
 			})
 		}
@@ -201,27 +177,9 @@ func (p *Provider) fetchHourlyForecast(ctx context.Context, loc location.Locatio
 		p.baseURL, loc.Lat, loc.Lon,
 	)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("openmeteo: build hourly forecast request: %w", err)
-	}
-	req.Header.Set("User-Agent", "wx/1.0 (github.com/mwirges/wx)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("openmeteo: hourly forecast: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("openmeteo: HTTP %d: %s", resp.StatusCode, string(body))
-	}
-
 	var data hourlyForecastResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return nil, fmt.Errorf("openmeteo: decode hourly forecast: %w", err)
+	if err := p.getJSON(ctx, reqURL, &data); err != nil {
+		return nil, fmt.Errorf("openmeteo: hourly forecast: %w", err)
 	}
 
 	tz, err := time.LoadLocation(data.Timezone)
@@ -235,39 +193,25 @@ func (p *Provider) fetchHourlyForecast(ctx context.Context, loc location.Locatio
 	for i, unixTime := range data.Hourly.Time {
 		t := time.Unix(unixTime, 0).In(tz)
 
-		var pop *float64
-		if i < len(data.Hourly.PrecipitationProbability) {
-			val := data.Hourly.PrecipitationProbability[i]
-			pop = &val
-		}
-
-		var dewPoint *float64
-		if i < len(data.Hourly.DewPoint2m) {
-			val := data.Hourly.DewPoint2m[i]
-			dewPoint = &val
-		}
-
-		var humidity *float64
-		if i < len(data.Hourly.RelativeHumidity2m) {
-			val := data.Hourly.RelativeHumidity2m[i]
-			humidity = &val
-		}
+		pop := sliceOptFloat(data.Hourly.PrecipitationProbability, i)
+		dewPoint := sliceOptFloat(data.Hourly.DewPoint2m, i)
+		humidity := sliceOptFloat(data.Hourly.RelativeHumidity2m, i)
 
 		isDay := true
 		if i < len(data.Hourly.IsDay) {
 			isDay = data.Hourly.IsDay[i] == 1
 		}
 
-		windDir := degreesToCompass(data.Hourly.WindDirection10m[i])
-		desc := wmoToDescription(data.Hourly.WeatherCode[i])
+		windDir := degreesToCompass(sliceFloat(data.Hourly.WindDirection10m, i))
+		desc := wmoToDescription(sliceInt(data.Hourly.WeatherCode, i))
 
 		periods = append(periods, models.Period{
 			Name:                       t.Format("Mon 3 PM"),
 			StartTime:                  t,
 			EndTime:                    t.Add(time.Hour),
 			IsDaytime:                  isDay,
-			TempC:                      data.Hourly.Temperature2m[i],
-			WindKPH:                    data.Hourly.WindSpeed10m[i],
+			TempC:                      sliceFloat(data.Hourly.Temperature2m, i),
+			WindKPH:                    sliceFloat(data.Hourly.WindSpeed10m, i),
 			WindDir:                    windDir,
 			ShortDesc:                  desc,
 			ProbabilityOfPrecipitation: pop,
@@ -283,4 +227,26 @@ func (p *Provider) fetchHourlyForecast(ctx context.Context, loc location.Locatio
 
 	_ = c.Set(cacheKey, fc, hourlyForecastTTL)
 	return &fc, nil
+}
+
+func sliceFloat(s []float64, i int) float64 {
+	if i >= 0 && i < len(s) {
+		return s[i]
+	}
+	return 0
+}
+
+func sliceInt(s []int, i int) int {
+	if i >= 0 && i < len(s) {
+		return s[i]
+	}
+	return 0
+}
+
+func sliceOptFloat(s []float64, i int) *float64 {
+	if i >= 0 && i < len(s) {
+		val := s[i]
+		return &val
+	}
+	return nil
 }

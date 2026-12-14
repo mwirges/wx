@@ -129,12 +129,15 @@ func TestDescribeFrameOmitsImage(t *testing.T) {
 	if !out.IsComposite || out.ValidTime != "2026-10-31T18:00:00Z" {
 		t.Fatalf("flags/time = %+v", out)
 	}
-	opts.BBox = box
+	opts.BBox = &BBox{MinLat: 42, MinLon: -88, MaxLat: 44, MaxLon: -86}
 	out = DescribeFrame(loc, opts, "", frame)
 	if math.Abs(out.RadiusKM-111) > 0.01 {
 		t.Fatalf("bbox radius = %v, want 111", out.RadiusKM)
 	}
-	if out.Center == nil || math.Abs(out.Center.Lat-41) > 0.0001 {
-		t.Fatalf("center = %+v", out.Center)
+	if out.Center == nil || math.Abs(out.Center.Lat-41) > 0.0001 || math.Abs(out.Center.Lon-(-85)) > 0.0001 {
+		t.Fatalf("center should stay resolved location, got %+v", out.Center)
+	}
+	if out.ViewportCenter == nil || math.Abs(out.ViewportCenter.Lat-43) > 0.0001 || math.Abs(out.ViewportCenter.Lon-(-87)) > 0.0001 {
+		t.Fatalf("viewport_center = %+v, want (43, -87)", out.ViewportCenter)
 	}
 }

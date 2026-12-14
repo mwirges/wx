@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/mwirges/wx/internal/cpc"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
+	"github.com/mwirges/wx/internal/output"
 	"github.com/mwirges/wx/internal/provider"
 	"github.com/mwirges/wx/internal/sounding"
 	"github.com/mwirges/wx/internal/spc"
@@ -116,9 +118,12 @@ func (s *Server) fetchSliceE(ctx context.Context, kind, locArg, unitsArg string,
 	if err != nil {
 		return nil, err
 	}
+	units := ""
 	if kind == sliceEClimate || kind == sliceESounding {
-		if _, err := normalizeUnits(cfg, unitsArg, query, locArg, loc.DisplayName); err != nil {
-			return nil, err
+		var uerr error
+		units, uerr = normalizeUnits(cfg, unitsArg, query, locArg, loc.DisplayName)
+		if uerr != nil {
+			return nil, uerr
 		}
 	}
 
@@ -126,7 +131,7 @@ func (s *Server) fetchSliceE(ctx context.Context, kind, locArg, unitsArg string,
 	if s.sliceE != nil {
 		raw, err = s.sliceE(ctx, kind, loc, when, station)
 	} else {
-		raw, err = liveSliceE(ctx, kind, loc, when, station, ch)
+		raw, err = liveSliceE(ctx, kind, loc, when, station, units, ch)
 	}
 	if err != nil {
 		return nil, err
@@ -140,12 +145,12 @@ func (s *Server) fetchSliceE(ctx context.Context, kind, locArg, unitsArg string,
 	return capToolJSON(raw)
 }
 
-func liveSliceE(ctx context.Context, kind string, loc location.Location, when time.Time, station string, ch *cache.Cache) (json.RawMessage, error) {
+func liveSliceE(ctx context.Context, kind string, loc location.Location, when time.Time, station, units string, ch *cache.Cache) (json.RawMessage, error) {
 	switch kind {
 	case sliceEClimate:
-		return liveClimate(ctx, loc, when, ch)
+		return liveClimate(ctx, loc, when, units, ch)
 	case sliceESounding:
-		return liveSounding(ctx, loc, station, ch)
+		return liveSounding(ctx, loc, station, units, ch)
 	case sliceEOutlook:
 		return liveOutlook(ctx, loc, ch)
 	case sliceESPC:
@@ -155,14 +160,20 @@ func liveSliceE(ctx context.Context, kind string, loc location.Location, when ti
 	}
 }
 
-func liveClimate(ctx context.Context, loc location.Location, targetDate time.Time, ch *cache.Cache) (json.RawMessage, error) {
+func liveClimate(ctx context.Context, loc location.Location, targetDate time.Time, units string, ch *cache.Cache) (json.RawMessage, error) {
 	if targetDate.IsZero() {
 		targetDate = time.Now()
 	}
 	var obs *models.CurrentConditions
 	if targetDate.Format("2006-01-02") == time.Now().Format("2006-01-02") {
 		if p, err := provider.ForLocation(loc); err == nil {
-			obs, _ = p.CurrentConditions(ctx, loc, ch)
+			var obsErr error
+			obs, obsErr = p.CurrentConditions(ctx, loc, ch)
+			if obsErr != nil {
+				if fb, fbErr := provider.FallbackForLocation(loc, p.Name()); fbErr == nil {
+					obs, _ = fb.CurrentConditions(ctx, loc, ch)
+				}
+			}
 		}
 	}
 	report, err := climate.Fetch(ctx, loc.Lat, loc.Lon, loc.DisplayName, obs, targetDate, ch)
@@ -172,10 +183,17 @@ func liveClimate(ctx context.Context, loc location.Location, targetDate time.Tim
 	if report == nil {
 		return nil, fmt.Errorf("no climate data")
 	}
-	return mustJSON(&models.ClimatePayload{Location: loc.DisplayName, Climate: report})
+	var buf bytes.Buffer
+	if err := output.RenderClimateTo(&buf, &models.ClimatePayload{Location: loc.DisplayName, Climate: report}, output.ClimateOptions{
+		ForceJSON: true,
+		Units:     units,
+	}); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(bytes.TrimSpace(buf.Bytes())), nil
 }
 
-func liveSounding(ctx context.Context, loc location.Location, station string, ch *cache.Cache) (json.RawMessage, error) {
+func liveSounding(ctx context.Context, loc location.Location, station, units string, ch *cache.Cache) (json.RawMessage, error) {
 	report, err := sounding.Fetch(ctx, loc.Lat, loc.Lon, loc.DisplayName, station, ch)
 	if err != nil {
 		return nil, fmt.Errorf("sounding fetch: %w", err)
@@ -183,7 +201,14 @@ func liveSounding(ctx context.Context, loc location.Location, station string, ch
 	if report == nil {
 		return nil, fmt.Errorf("sounding: empty payload")
 	}
-	return mustJSON(&models.SoundingPayload{Location: report.Location, Sounding: report})
+	var buf bytes.Buffer
+	if err := output.RenderSoundingTo(&buf, &models.SoundingPayload{Location: report.Location, Sounding: report}, output.SoundingOptions{
+		ForceJSON: true,
+		Units:     units,
+	}); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(bytes.TrimSpace(buf.Bytes())), nil
 }
 
 func liveOutlook(ctx context.Context, loc location.Location, ch *cache.Cache) (json.RawMessage, error) {

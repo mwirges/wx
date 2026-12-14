@@ -2,6 +2,8 @@ package output
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -49,6 +51,10 @@ var (
 )
 
 func renderPretty(data RenderData, opts RenderOptions) error {
+	return renderPrettyTo(os.Stdout, data, opts)
+}
+
+func renderPrettyTo(w io.Writer, data RenderData, opts RenderOptions) error {
 	imperial := opts.Units != "metric"
 
 	// ── Current Conditions ─────────────────────────────────────────
@@ -65,7 +71,7 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 			timeStr += fmt.Sprintf(" (%s)", ageStr)
 		}
 		ts := styleTime.Render(timeStr)
-		fmt.Printf("%s  %s\n\n", styleLocation.Render(c.Location), ts)
+		fmt.Fprintf(w, "%s  %s\n\n", styleLocation.Render(c.Location), ts)
 
 		// Build 5 content slots to sit beside the icon.
 		var contents [5]string
@@ -133,19 +139,19 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 				Foreground(ic.Colors[i]).
 				Width(IconWidth).
 				Render(ic.Lines[i])
-			fmt.Printf("  %s  %s\n", iconStr, contents[i])
+			fmt.Fprintf(w, "  %s  %s\n", iconStr, contents[i])
 		}
 
 		if c.Astronomy != nil {
 			hasSun := c.Astronomy.IsPolarDay || c.Astronomy.IsPolarNight || (c.Astronomy.Sunrise != nil && c.Astronomy.Sunset != nil)
 			hasMoon := c.Astronomy.MoonPhase != ""
 			if hasSun || hasMoon {
-				fmt.Println()
+				fmt.Fprintln(w)
 			}
 			if c.Astronomy.IsPolarDay {
-				fmt.Printf("  %s  %s\n", styleLabel.Render("Sun:"), styleValue.Render("Polar Day (24h daylight)"))
+				fmt.Fprintf(w, "  %s  %s\n", styleLabel.Render("Sun:"), styleValue.Render("Polar Day (24h daylight)"))
 			} else if c.Astronomy.IsPolarNight {
-				fmt.Printf("  %s  %s\n", styleLabel.Render("Sun:"), styleValue.Render("Polar Night (0h daylight)"))
+				fmt.Fprintf(w, "  %s  %s\n", styleLabel.Render("Sun:"), styleValue.Render("Polar Night (0h daylight)"))
 			} else if c.Astronomy.Sunrise != nil && c.Astronomy.Sunset != nil {
 				sr := c.Astronomy.Sunrise.Local().Format("3:04 PM")
 				ss := c.Astronomy.Sunset.Local().Format("3:04 PM")
@@ -160,7 +166,7 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 				ssStr := styleValue.Render(ss)
 				dlStr := styleDesc.Render(fmt.Sprintf("(%s daylight)", dayLenStr))
 
-				fmt.Printf("  %s  %s %s   %s %s   %s\n", sunLabel, upArrow, srStr, downArrow, ssStr, dlStr)
+				fmt.Fprintf(w, "  %s  %s %s   %s %s   %s\n", sunLabel, upArrow, srStr, downArrow, ssStr, dlStr)
 			}
 			if hasMoon {
 				moonLabel := styleLabel.Render("Moon:")
@@ -180,7 +186,7 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 				if len(details) > 0 {
 					detailStr = "   " + styleDesc.Render(fmt.Sprintf("(%s)", strings.Join(details, ", ")))
 				}
-				fmt.Printf("  %s %s%s%s\n", moonLabel, icon, phaseStr, detailStr)
+				fmt.Fprintf(w, "  %s %s%s%s\n", moonLabel, icon, phaseStr, detailStr)
 			}
 		}
 
@@ -199,11 +205,11 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 				aqParts = append(aqParts, styleLabel.Render("UV Index:")+" "+style.Render(fmt.Sprintf("%.1f (%s)", uvVal, cat)))
 			}
 			if len(aqParts) > 0 {
-				fmt.Printf("  %s\n", strings.Join(aqParts, "   "))
+				fmt.Fprintf(w, "  %s\n", strings.Join(aqParts, "   "))
 			}
 		}
 
-		fmt.Println()
+		fmt.Fprintln(w)
 	}
 
 	// ── Alerts ─────────────────────────────────────────────────────
@@ -219,14 +225,14 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 			} else if a.IsWatch() {
 				bannerStyle = styleAlertWatch
 			}
-			fmt.Println(bannerStyle.Render("⚠  " + headline))
+			fmt.Fprintln(w, bannerStyle.Render("⚠  "+headline))
 			if a.AreaDesc != "" {
-				fmt.Printf("   %s\n", styleLabel.Render(a.AreaDesc))
+				fmt.Fprintf(w, "   %s\n", styleLabel.Render(a.AreaDesc))
 			}
 			if !a.Expires.IsZero() {
-				fmt.Printf("   %s %s\n", styleLabel.Render("Expires:"), styleTime.Render(a.Expires.Local().Format("Mon Jan 2, 3:04 PM")))
+				fmt.Fprintf(w, "   %s %s\n", styleLabel.Render("Expires:"), styleTime.Render(a.Expires.Local().Format("Mon Jan 2, 3:04 PM")))
 			}
-			fmt.Println()
+			fmt.Fprintln(w)
 		}
 	}
 
@@ -237,8 +243,8 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 		combined := opts.ShowHourly && len(data.Forecast.Hourly) > 0
 		if !opts.ShowHourly || combined {
 			if len(data.Forecast.Periods) > 0 {
-				fmt.Println(styleForecastHeader.Render("Forecast"))
-				fmt.Println(styleLabel.Render(strings.Repeat("─", 60)))
+				fmt.Fprintln(w, styleForecastHeader.Render("Forecast"))
+				fmt.Fprintln(w, styleLabel.Render(strings.Repeat("─", 60)))
 
 				for _, p := range data.Forecast.Periods {
 					tempStr := FormatTemp(p.TempC, imperial)
@@ -249,9 +255,9 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 						tempStyled = styleForecastLow.Render("Low  " + tempStr)
 					}
 					desc := styleForecastDesc.Render(p.ShortDesc)
-					fmt.Printf("  %s %s   %s\n", styleForecastName.Render(p.Name), tempStyled, desc)
+					fmt.Fprintf(w, "  %s %s   %s\n", styleForecastName.Render(p.Name), tempStyled, desc)
 				}
-				fmt.Println()
+				fmt.Fprintln(w)
 			}
 		}
 		if opts.ShowHourly {
@@ -268,7 +274,7 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 				limit = len(source)
 				headerTitle = fmt.Sprintf("Hourly Forecast (%d Hours)", limit)
 			}
-			fmt.Println(styleForecastHeader.Render(headerTitle))
+			fmt.Fprintln(w, styleForecastHeader.Render(headerTitle))
 
 			colTime := lipgloss.NewStyle().Width(12).Foreground(lipgloss.Color("244")).Bold(true).Render("TIME")
 			colTemp := lipgloss.NewStyle().Width(7).Foreground(lipgloss.Color("244")).Bold(true).Render("TEMP")
@@ -277,8 +283,8 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 			colWind := lipgloss.NewStyle().Width(14).Foreground(lipgloss.Color("244")).Bold(true).Render("WIND")
 			colDesc := lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Bold(true).Render("FORECAST")
 
-			fmt.Printf("  %s %s  %s  %s  %s  %s\n", colTime, colTemp, colPrecip, colHum, colWind, colDesc)
-			fmt.Println(styleLabel.Render(strings.Repeat("─", 75)))
+			fmt.Fprintf(w, "  %s %s  %s  %s  %s  %s\n", colTime, colTemp, colPrecip, colHum, colWind, colDesc)
+			fmt.Fprintln(w, styleLabel.Render(strings.Repeat("─", 75)))
 
 			for _, p := range source[:limit] {
 				timeStyled := styleForecastName.Width(12).Render(p.Name)
@@ -304,9 +310,9 @@ func renderPretty(data RenderData, opts RenderOptions) error {
 				windStyled := styleLabel.Width(14).Render(windStr)
 
 				desc := styleForecastDesc.Render(p.ShortDesc)
-				fmt.Printf("  %s %s  %s  %s  %s  %s\n", timeStyled, tempStyled, precipStyled, humidStyled, windStyled, desc)
+				fmt.Fprintf(w, "  %s %s  %s  %s  %s  %s\n", timeStyled, tempStyled, precipStyled, humidStyled, windStyled, desc)
 			}
-			fmt.Println()
+			fmt.Fprintln(w)
 		}
 	}
 

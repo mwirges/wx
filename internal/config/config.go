@@ -306,8 +306,15 @@ func Load() (*Config, error) {
 }
 
 // Save writes cfg as JSON to path, creating the parent directory if needed.
-// The file is written atomically via a temp file + rename.
+// The file is protected by an exclusive advisory lock and written atomically
+// via a temp file + rename.
 func Save(path string, cfg *Config) error {
+	return withFileLock(path, func() error {
+		return saveLocked(path, cfg)
+	})
+}
+
+func saveLocked(path string, cfg *Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("config: mkdir: %w", err)
 	}
@@ -337,6 +344,38 @@ func Save(path string, cfg *Config) error {
 		return fmt.Errorf("config: rename: %w", err)
 	}
 	return nil
+}
+
+// Update atomically loads, mutates, and saves the config file at path under an
+// exclusive file lock. If the existing file is malformed, Update returns the
+// parse error without overwriting the file. If fn returns false, no write occurs.
+func Update(path string, fn func(*Config) bool) error {
+	return withFileLock(path, func() error {
+		cfg, err := LoadFrom(path)
+		if err != nil {
+			return err
+		}
+		if !fn(cfg) {
+			return nil
+		}
+		return saveLocked(path, cfg)
+	})
+}
+
+// RecordRecent safely records displayName in RecentLocations in the default
+// config file under a cross-process file lock, preserving existing settings
+// and refusing to overwrite malformed config files.
+func RecordRecent(displayName string) error {
+	if displayName == "" {
+		return nil
+	}
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	return Update(path, func(cfg *Config) bool {
+		return cfg.AddRecent(displayName)
+	})
 }
 
 // LoadFrom reads a config file from an explicit path. Used in tests.

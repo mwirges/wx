@@ -11,9 +11,15 @@ import (
 	"time"
 )
 
-// nominatimDo dials Nominatim. Production uses http.DefaultClient.
+// locationHTTPClient is shared by Nominatim and ipgeo requests with a bounded timeout.
+var locationHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
+// HTTPClient returns the shared timeout-bounded location HTTP client (used by TLS posture tests).
+func HTTPClient() *http.Client { return locationHTTPClient }
+
+// nominatimDo dials Nominatim. Production uses locationHTTPClient.
 // Tests replace it to prove invalid coordinates never leave the process.
-var nominatimDo = http.DefaultClient.Do
+var nominatimDo = locationHTTPClient.Do
 
 const geocodeTTL = 24 * time.Hour
 
@@ -25,6 +31,9 @@ type nominatimResult struct {
 		City        string `json:"city"`
 		Town        string `json:"town"`
 		Village     string `json:"village"`
+		Hamlet      string `json:"hamlet"`
+		Suburb      string `json:"suburb"`
+		County      string `json:"county"`
 		State       string `json:"state"`
 		PostCode    string `json:"postcode"`
 		Country     string `json:"country"`
@@ -56,7 +65,10 @@ func resolveByZip(ctx context.Context, zip string, c Cacher) (Location, error) {
 		return Location{}, fmt.Errorf("location: zip code %q not found", zip)
 	}
 
-	loc = resultToLocation(results[0])
+	loc, err = resultToLocation(results[0])
+	if err != nil {
+		return Location{}, fmt.Errorf("location: geocode zip %q: %w", zip, err)
+	}
 	if loc.DisplayName == "" {
 		loc.DisplayName = zip
 	}
@@ -89,7 +101,10 @@ func resolveByCityState(ctx context.Context, query string, c Cacher) (Location, 
 		return Location{}, fmt.Errorf("location: %q not found", query)
 	}
 
-	loc = resultToLocation(results[0])
+	loc, err = resultToLocation(results[0])
+	if err != nil {
+		return Location{}, fmt.Errorf("location: geocode %q: %w", query, err)
+	}
 	if loc.DisplayName == "" {
 		loc.DisplayName = query
 	}
@@ -118,9 +133,18 @@ func nominatimSearch(ctx context.Context, params url.Values) ([]nominatimResult,
 	return results, nil
 }
 
-func resultToLocation(r nominatimResult) Location {
-	lat, _ := strconv.ParseFloat(r.Lat, 64)
-	lon, _ := strconv.ParseFloat(r.Lon, 64)
+func resultToLocation(r nominatimResult) (Location, error) {
+	lat, err := strconv.ParseFloat(strings.TrimSpace(r.Lat), 64)
+	if err != nil {
+		return Location{}, fmt.Errorf("invalid latitude %q: %w", r.Lat, err)
+	}
+	lon, err := strconv.ParseFloat(strings.TrimSpace(r.Lon), 64)
+	if err != nil {
+		return Location{}, fmt.Errorf("invalid longitude %q: %w", r.Lon, err)
+	}
+	if !validLatLon(lat, lon) {
+		return Location{}, fmt.Errorf("coordinates out of range: %v, %v", lat, lon)
+	}
 
 	city := r.Address.City
 	if city == "" {
@@ -128,6 +152,15 @@ func resultToLocation(r nominatimResult) Location {
 	}
 	if city == "" {
 		city = r.Address.Village
+	}
+	if city == "" {
+		city = r.Address.Hamlet
+	}
+	if city == "" {
+		city = r.Address.Suburb
+	}
+	if city == "" {
+		city = r.Address.County
 	}
 
 	display := city
@@ -152,5 +185,5 @@ func resultToLocation(r nominatimResult) Location {
 		CountryCode: strings.ToUpper(r.Address.CountryCode),
 		City:        city,
 		State:       r.Address.State,
-	}
+	}, nil
 }

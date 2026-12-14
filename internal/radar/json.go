@@ -31,19 +31,20 @@ type JSONCenter struct {
 
 // JSONRadarOutput is the structured JSON output for wx radar --json.
 type JSONRadarOutput struct {
-	Product      string      `json:"product"`
-	ProductLabel string      `json:"product_label"`
-	Location     string      `json:"location"`
-	Station      string      `json:"station,omitempty"`
-	ValidTime    string      `json:"valid_time"`
-	ImageBase64  string      `json:"image_base64"`
-	RadiusKM     float64     `json:"radius_km"`
-	Raw          bool        `json:"raw,omitempty"`
-	IsComposite  bool        `json:"is_composite,omitempty"`
-	Stations     []string    `json:"stations,omitempty"`
-	BBox         *JSONBBox   `json:"bbox,omitempty"`
-	Center       *JSONCenter `json:"center,omitempty"`
-	Frames       []JSONFrame `json:"frames,omitempty"`
+	Product        string      `json:"product"`
+	ProductLabel   string      `json:"product_label"`
+	Location       string      `json:"location"`
+	Station        string      `json:"station,omitempty"`
+	ValidTime      string      `json:"valid_time"`
+	ImageBase64    string      `json:"image_base64"`
+	RadiusKM       float64     `json:"radius_km"`
+	Raw            bool        `json:"raw,omitempty"`
+	IsComposite    bool        `json:"is_composite,omitempty"`
+	Stations       []string    `json:"stations,omitempty"`
+	BBox           *JSONBBox   `json:"bbox,omitempty"`
+	Center         *JSONCenter `json:"center,omitempty"`
+	ViewportCenter *JSONCenter `json:"viewport_center,omitempty"`
+	Frames         []JSONFrame `json:"frames,omitempty"`
 }
 
 // DescribeFrame is the non-image portion of `wx radar --json` for one frame.
@@ -55,9 +56,12 @@ func DescribeFrame(loc location.Location, opts Options, stationID string, frame 
 		return JSONRadarOutput{}
 	}
 	center := &JSONCenter{Lat: loc.Lat, Lon: loc.Lon}
+	var viewportCenter *JSONCenter
 	if opts.BBox != nil {
-		center.Lat = (opts.BBox.MinLat + opts.BBox.MaxLat) / 2
-		center.Lon = (opts.BBox.MinLon + opts.BBox.MaxLon) / 2
+		viewportCenter = &JSONCenter{
+			Lat: (opts.BBox.MinLat + opts.BBox.MaxLat) / 2,
+			Lon: (opts.BBox.MinLon + opts.BBox.MaxLon) / 2,
+		}
 	}
 	var bbox *JSONBBox
 	var stations []string
@@ -73,17 +77,18 @@ func DescribeFrame(loc location.Location, opts Options, stationID string, frame 
 		}
 	}
 	return JSONRadarOutput{
-		Product:      string(opts.Product),
-		ProductLabel: ProductLabel(opts.Product),
-		Location:     loc.DisplayName,
-		Station:      stationID,
-		ValidTime:    frame.ValidTime.UTC().Format(time.RFC3339),
-		RadiusKM:     effectiveRadiusKM(opts, frame.BBox),
-		Raw:          opts.Raw,
-		IsComposite:  frame.IsComposite,
-		Stations:     stations,
-		BBox:         bbox,
-		Center:       center,
+		Product:        string(opts.Product),
+		ProductLabel:   ProductLabel(opts.Product),
+		Location:       loc.DisplayName,
+		Station:        stationID,
+		ValidTime:      frame.ValidTime.UTC().Format(time.RFC3339),
+		RadiusKM:       effectiveRadiusKM(opts, frame.BBox),
+		Raw:            opts.Raw,
+		IsComposite:    frame.IsComposite,
+		Stations:       stations,
+		BBox:           bbox,
+		Center:         center,
+		ViewportCenter: viewportCenter,
 	}
 }
 

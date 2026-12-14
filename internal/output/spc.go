@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -43,7 +44,7 @@ func RenderSPCTo(w io.Writer, payload *models.SPCPayload, opts SPCOptions) error
 		return fmt.Errorf("no SPC outlook data")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)
@@ -51,7 +52,15 @@ func RenderSPCTo(w io.Writer, payload *models.SPCPayload, opts SPCOptions) error
 
 	// ── Header ──────────────────────────────────────────────────────────
 	fmt.Fprintln(w, styleSPCHeader.Render("NOAA Storm Prediction Center (SPC) Convective Outlook"))
-	sub := fmt.Sprintf("%s (%.2f°N, %.2f°W)", payload.Location, payload.Coordinates[0], payload.Coordinates[1])
+	latHem := "°N"
+	if payload.Coordinates[0] < 0 {
+		latHem = "°S"
+	}
+	lonHem := "°E"
+	if payload.Coordinates[1] < 0 {
+		lonHem = "°W"
+	}
+	sub := fmt.Sprintf("%s (%.2f%s, %.2f%s)", payload.Location, math.Abs(payload.Coordinates[0]), latHem, math.Abs(payload.Coordinates[1]), lonHem)
 	fmt.Fprintln(w, styleLocation.Render(sub))
 
 	if payload.MaxNationalRisk.DN > 0 {

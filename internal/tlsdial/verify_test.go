@@ -33,6 +33,7 @@ import (
 	"github.com/mwirges/wx/internal/climate"
 	"github.com/mwirges/wx/internal/cpc"
 	"github.com/mwirges/wx/internal/history"
+	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/nowcast"
 	"github.com/mwirges/wx/internal/provider/nws"
 	"github.com/mwirges/wx/internal/provider/openmeteo"
@@ -94,7 +95,7 @@ var upstreams = []upstream{
 	{"nws", "api.weather.gov", func() *http.Client { return httpClientOf(nws.New()) }},
 	{"chase", "api.weather.gov", func() *http.Client { return httpClientOf(chase.NewClient("")) }},
 	{"spc-watches", "api.weather.gov", func() *http.Client { return httpClientOf(spc.NewClient()) }},
-	{"radar-nws", "api.weather.gov", func() *http.Client { return http.DefaultClient }},
+	{"radar-nws", "api.weather.gov", func() *http.Client { return nws.RadarHTTPClient() }},
 	{"open-meteo", "api.open-meteo.com", func() *http.Client { return httpClientOf(openmeteo.New()) }},
 	{"nowcast", "api.open-meteo.com", func() *http.Client { return httpClientOf(nowcast.NewClient("")) }},
 	{"history", "api.open-meteo.com", func() *http.Client { return httpClientOf(history.NewClient("")) }},
@@ -103,13 +104,13 @@ var upstreams = []upstream{
 	{"rcc-acis", "data.rcc-acis.org", func() *http.Client { return httpClientOf(climate.NewClient("")) }},
 	{"spc-mapservices", "mapservices.weather.noaa.gov", func() *http.Client { return httpClientOf(spc.NewClient()) }},
 	{"cpc", "mapservices.weather.noaa.gov", func() *http.Client { return httpClientOf(cpc.NewClient()) }},
-	{"nominatim", "nominatim.openstreetmap.org", func() *http.Client { return http.DefaultClient }},
-	{"ipinfo", "ipinfo.io", func() *http.Client { return http.DefaultClient }},
+	{"nominatim", "nominatim.openstreetmap.org", func() *http.Client { return location.HTTPClient() }},
+	{"ipinfo", "ipinfo.io", func() *http.Client { return location.HTTPClient() }},
 	{"sounding-spc", "www.spc.noaa.gov", func() *http.Client { return httpClientOf(sounding.NewClient("", "")) }},
 	{"spc-md", "www.spc.noaa.gov", func() *http.Client { return httpClientOf(spc.NewClient()) }},
 	{"nhc", "www.nhc.noaa.gov", func() *http.Client { return httpClientOf(tropics.NewClient(nil)) }},
-	{"opengeo", "opengeo.ncep.noaa.gov", func() *http.Client { return http.DefaultClient }},
-	{"iem", "mesonet.agron.iastate.edu", func() *http.Client { return http.DefaultClient }},
+	{"opengeo", "opengeo.ncep.noaa.gov", func() *http.Client { return nws.RadarHTTPClient() }},
+	{"iem", "mesonet.agron.iastate.edu", func() *http.Client { return nws.RadarHTTPClient() }},
 }
 
 func TestSSLCertFileOverridesPlatformVerifier(t *testing.T) {

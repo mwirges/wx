@@ -45,6 +45,10 @@ func mcpCommand() *cli.Command {
 						Name:  "token-file",
 						Usage: "bearer token file (mode 0600, not a symlink). Overrides mcp.token_file. The token is not accepted on the command line",
 					},
+					&cli.BoolFlag{
+						Name:  "require-token",
+						Usage: "require Authorization: Bearer token on /mcp and /healthz even when mcp.require_token is false in config",
+					},
 					&cli.IntFlag{
 						Name:  "parent-pid",
 						Usage: "exit when this pid dies (Mac supervisor). Must be > 1. The value is not signaled",
@@ -91,7 +95,11 @@ func runMCPServe(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	require, token, err := mcp.LoadServeAuth(configPath, cfg.MCP, c.String("token-file"))
+	mcpCfg := cfg.MCP
+	if c.Bool("require-token") {
+		mcpCfg.RequireToken = true
+	}
+	require, token, err := mcp.LoadServeAuth(configPath, mcpCfg, c.String("token-file"))
 	if err != nil {
 		return err
 	}
