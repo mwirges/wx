@@ -1,0 +1,66 @@
+{
+  "location": "New Haven, IN",
+  "sounding": {
+    "timestamp": "2026-10-25T12:00:00Z",
+    "location": "New Haven, IN",
+    "station_id": "KILN",
+    "station_name": "Wilmington, OH",
+    "distance_km": 195,
+    "distance_miles": 121,
+    "provider": "NOAA RAOB",
+    "indices": {
+      "sbcape_jkg": 420,
+      "mlcape_jkg": 280,
+      "mucape_jkg": 510,
+      "sbcin_jkg": -35,
+      "sbli_c": -1.4,
+      "pwat_in": 0.92,
+      "pwat_mm": 23.4,
+      "bulk_shear_0_1km_kt": 14,
+      "bulk_shear_0_6km_kt": 32,
+      "srh_0_1km_m2s2": 95,
+      "stp": 0.2,
+      "instability_summary": "Fixture Weak Instability",
+      "shear_summary": "Moderate deep-layer shear",
+      "convective_risk": "MARGINAL"
+    },
+    "levels": [
+      {
+        "pressure_hpa": 925,
+        "height_m": 780,
+        "height_ft": 2559,
+        "temp_c": 16.2,
+        "temp_f": 61.2,
+        "dewpoint_c": 10.4,
+        "dewpoint_f": 50.7,
+        "wind_dir_deg": 230,
+        "wind_speed_kt": 18,
+        "rh_pct": 68
+      },
+      {
+        "pressure_hpa": 850,
+        "height_m": 1510,
+        "height_ft": 4954,
+        "temp_c": 11.4,
+        "temp_f": 52.5,
+        "dewpoint_c": 5.1,
+        "dewpoint_f": 41.2,
+        "wind_dir_deg": 245,
+        "wind_speed_kt": 26,
+        "rh_pct": 65
+      },
+      {
+        "pressure_hpa": 500,
+        "height_m": 5740,
+        "height_ft": 18832,
+        "temp_c": -14.8,
+        "temp_f": 5.4,
+        "dewpoint_c": -24.0,
+        "dewpoint_f": -11.2,
+        "wind_dir_deg": 265,
+        "wind_speed_kt": 42,
+        "rh_pct": 45
+      }
+    ]
+  }
+}

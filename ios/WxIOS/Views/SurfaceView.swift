@@ -1,33 +1,75 @@
 import SwiftUI
 
+/// Reusable error banner with Retry action across all iOS tabs.
+struct WxErrorBanner: View {
+    let message: String
+    var retryTitle: String = "Retry"
+    let onRetry: () async -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(WxGlassTheme.conditionRed)
+
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(WxGlassTheme.conditionRed)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("wx.error")
+
+            Spacer(minLength: 4)
+
+            Button {
+                Task { await onRetry() }
+            } label: {
+                Text(retryTitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(WxGlassTheme.conditionRed.opacity(0.78), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("wx.retry")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WxGlassTheme.conditionRed.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(WxGlassTheme.conditionRed.opacity(0.45), lineWidth: 1)
+        )
+    }
+}
+
 struct SurfaceView: View {
     @EnvironmentObject private var store: IOSStore
     @ScaledMetric(relativeTo: .largeTitle) private var heroTempSize: CGFloat = 62
 
+    private var isInitialLoading: Bool {
+        store.isLoading && store.payload == nil
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
+                if !store.favorites.isEmpty {
+                    favoritesQuickStrip
+                }
+
                 if let error = store.surfaceError, !error.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(WxGlassTheme.conditionRed)
-                        Text(error)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(WxGlassTheme.conditionRed)
-                            .accessibilityIdentifier("wx.error")
+                    WxErrorBanner(message: error) {
+                        await store.refreshVisible()
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(WxGlassTheme.conditionRed.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(WxGlassTheme.conditionRed.opacity(0.45), lineWidth: 1)
-                    )
+                } else if store.isStale(), store.payload != nil {
+                    staleBanner
                 }
 
                 heroObservation
                 alertRibbon
                 nowcastCard
+                outdoorWindowCard
                 hourlyStrip
                 dayList
             }
@@ -36,8 +78,72 @@ struct SurfaceView: View {
             .padding(.bottom, 8)
             .accessibilityElement(children: .contain)
         }
+        .refreshable {
+            await store.refreshVisible()
+        }
         .wxDockScrollClearance()
         .accessibilityIdentifier("surface.root")
+    }
+
+    // MARK: - Favorites Quick-Switcher Strip
+
+    private var favoritesQuickStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(store.favorites) { fav in
+                    let active = store.place.caseInsensitiveCompare(fav.value) == .orderedSame
+                        || (store.payload?.conditions?.location?.caseInsensitiveCompare(fav.name) == .orderedSame)
+                    Button {
+                        if !active {
+                            store.save(place: fav.value, units: store.units)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(WxGlassTheme.gold)
+                            Text(fav.name)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(WxGlassTheme.textPrimary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .wxFrostedCapsule(accent: active ? WxGlassTheme.cyan : WxGlassTheme.gold, active: active)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .accessibilityIdentifier("surface.favorites")
+    }
+
+    private var staleBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "clock.badge.exclamationmark.fill")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.gold)
+            Text("Showing cached conditions (\(store.freshnessText()))")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WxGlassTheme.gold)
+            Spacer()
+            Button {
+                Task { await store.refreshVisible() }
+            } label: {
+                Text("Refresh")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(WxGlassTheme.gold)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(WxGlassTheme.gold.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(WxGlassTheme.gold.opacity(0.35), lineWidth: 0.8)
+        )
+        .accessibilityIdentifier("surface.stale")
     }
 
     // MARK: - Open-Sky Atmospheric Hero
@@ -47,68 +153,80 @@ struct SurfaceView: View {
         let air = conditions?.airQuality ?? store.payload?.airQuality
         let hiLo = todayHighLow
         let isNight = ConditionSymbol.isNight(for: store.payload)
-        let heroSymbol = ConditionSymbol.resolvedSystemName(for: store.payload, nowcast: resolvedNowcast)
+        let heroSymbol = ConditionSymbol.resolvedSystemName(for: store.payload, nowcast: store.resolvedNowcast)
         let heroTint = ConditionSymbol.tint(for: heroSymbol, isNight: isNight)
         let resolvedDesc = ConditionSymbol.resolvedDescription(for: store.payload)
         let locationLabel = (conditions?.location?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? store.place
 
         return VStack(spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: heroSymbol)
-                    .font(.system(size: 40, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(heroTint)
-                    .shadow(color: heroTint.opacity(0.45), radius: 10)
-
-                Text(IOSFormat.observation(conditions, units: store.units))
-                    .font(.system(size: min(heroTempSize, 76), weight: .bold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.textPrimary)
-                    .shadow(color: Color.black.opacity(0.28), radius: 8, y: 3)
-                    .accessibilityIdentifier("surface.temp")
-            }
-
-            if let description = resolvedDesc, !description.isEmpty {
-                Text(description)
-                    .font(.system(size: 16, weight: .medium, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.textSecondary)
-                    .accessibilityIdentifier("surface.condition")
-            }
-
-            // High / Low & Feels Like Sub-Line
-            HStack(spacing: 10) {
-                if let hi = hiLo.high, let lo = hiLo.low {
-                    Text("H:\(hi)  L:\(lo)")
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.textPrimary)
-                } else if let lo = hiLo.low {
-                    Text("Low \(lo)")
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.textPrimary)
-                } else if let hi = hiLo.high {
-                    Text("High \(hi)")
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.textPrimary)
-                }
-                if let feels = feelsLikeString(conditions) {
-                    Text("Feels \(feels)")
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
+            if isInitialLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(WxGlassTheme.cyan)
+                    Text("Acquiring surface observations…")
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
                         .foregroundStyle(WxGlassTheme.textSecondary)
                 }
-            }
+                .padding(.vertical, 16)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: heroSymbol)
+                        .font(.system(size: 40, weight: .medium))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(heroTint)
+                        .shadow(color: heroTint.opacity(0.45), radius: 10)
 
-            // Quick Atmospheric Sensor Pills
-            HStack(spacing: 8) {
-                if let windText = quickWind(conditions) {
-                    quickHeroPill(symbol: "wind", text: windText, tint: WxGlassTheme.cyan)
+                    Text(IOSFormat.observation(conditions, units: store.units))
+                        .font(.system(size: min(heroTempSize, 76), weight: .bold, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
+                        .shadow(color: Color.black.opacity(0.28), radius: 8, y: 3)
+                        .accessibilityIdentifier("surface.temp")
                 }
-                if let hum = conditions?.humidityPct {
-                    quickHeroPill(symbol: "drop.fill", text: String(format: "%.0f%%", hum), tint: WxGlassTheme.cyanSoft)
+
+                if let description = resolvedDesc, !description.isEmpty {
+                    Text(description)
+                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.textSecondary)
+                        .accessibilityIdentifier("surface.condition")
                 }
-                if let aqi = air?.aqi {
-                    quickHeroPill(symbol: "aqi.medium", text: "AQI \(aqi)", tint: WxTheme.aqiColor(aqi))
+
+                // High / Low & Feels Like Sub-Line
+                HStack(spacing: 10) {
+                    if let hi = hiLo.high, let lo = hiLo.low {
+                        Text("H:\(hi)  L:\(lo)")
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                    } else if let lo = hiLo.low {
+                        Text("Low \(lo)")
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                    } else if let hi = hiLo.high {
+                        Text("High \(hi)")
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                    }
+                    if let feels = feelsLikeString(conditions) {
+                        Text("Feels \(feels)")
+                            .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                    }
                 }
+
+                // Quick Atmospheric Sensor Pills
+                HStack(spacing: 8) {
+                    if let windText = quickWind(conditions) {
+                        quickHeroPill(symbol: "wind", text: windText, tint: WxGlassTheme.cyan)
+                    }
+                    if let hum = conditions?.humidityPct {
+                        quickHeroPill(symbol: "drop.fill", text: String(format: "%.0f%%", hum), tint: WxGlassTheme.cyanSoft)
+                    }
+                    if let aqi = air?.aqi {
+                        quickHeroPill(symbol: "aqi.medium", text: "AQI \(aqi)", tint: WxTheme.aqiColor(aqi))
+                    }
+                }
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4)
@@ -213,10 +331,8 @@ struct SurfaceView: View {
 
     // MARK: - Precipitation Nowcast Card (With 15-Minute Capsule Spark-Bars)
 
-    /// Phase "none" uppercases to NONE, which reads as missing data next to a
-    /// real dry headline such as "Clear". Hide that sentinel.
     private var nowcastPhaseTag: String? {
-        let phase = store.nowcast?.nowcast?.primaryPhase?
+        let phase = store.resolvedNowcast?.primaryPhase?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if phase.isEmpty || phase.caseInsensitiveCompare("none") == .orderedSame {
             return nil
@@ -224,12 +340,8 @@ struct SurfaceView: View {
         return phase
     }
 
-    private var resolvedNowcast: NowcastDTO? {
-        store.nowcast?.nowcast ?? store.payload?.conditions?.nowcast ?? store.payload?.nowcast
-    }
-
     private var nowcastCard: some View {
-        let nc = resolvedNowcast
+        let nc = store.resolvedNowcast
         let intervals = nc?.intervals ?? []
         let isActive = nc?.isActivePrecip == true
         let hasPrecipSignal = isActive
@@ -241,25 +353,90 @@ struct SurfaceView: View {
         let accent = isActive ? WxGlassTheme.cyan : WxGlassTheme.gold
 
         return WxGlassCard(title: "Nowcast", tag: nowcastPhaseTag, accent: accent) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(store.nowcastHeadline ?? "—")
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.textPrimary)
-                    .accessibilityIdentifier("surface.nowcast")
-
-                if let summary = nc?.summary, !summary.isEmpty {
-                    Text(summary)
+            if isInitialLoading {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                    Text("Loading precipitation nowcast…")
                         .font(.system(size: 13))
                         .foregroundStyle(WxGlassTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.nowcastHeadline ?? "No precipitation signal")
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
+                        .accessibilityIdentifier("surface.nowcast")
 
-                if !intervals.isEmpty && hasPrecipSignal {
-                    IOSNowcastBarsView(intervals: Array(intervals.prefix(24)))
-                        .padding(.top, 2)
+                    if let summary = nc?.summary, !summary.isEmpty {
+                        Text(summary)
+                            .font(.system(size: 13))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !intervals.isEmpty && hasPrecipSignal {
+                        IOSNowcastBarsView(intervals: Array(intervals.prefix(24)))
+                            .padding(.top, 2)
+                    }
                 }
             }
         }
+    }
+
+    // MARK: - Best Outdoor Window Summary Card
+
+    @ViewBuilder
+    private var outdoorWindowCard: some View {
+        if let win = store.outdoorWindow {
+            let accent: Color = win.score >= 75 ? WxGlassTheme.nominalGreen : (win.score >= 50 ? WxGlassTheme.gold : WxGlassTheme.amber)
+            let rangeText = outdoorWindowRange(start: win.startTime, end: win.endTime)
+            let tempText = IOSFormat.temperature(f: win.tempF, c: win.tempC, units: store.units)
+            let windText = store.units == "metric"
+                ? String(format: "%.0f km/h", win.windKph)
+                : String(format: "%.0f mph", win.windMph)
+
+            WxGlassCard(
+                title: "Outdoor Window",
+                tag: "\(win.score)/100 · \(win.rating.uppercased())",
+                accent: accent
+            ) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: win.isGoldenHour == true ? "sun.horizon.fill" : "figure.run")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(accent)
+
+                        Text(rangeText)
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+
+                        Spacer()
+
+                        Text("\(tempText) · \(windText)")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.cyanSoft)
+                    }
+
+                    if !win.summary.isEmpty {
+                        Text(win.summary)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .accessibilityIdentifier("surface.outdoorWindow")
+        }
+    }
+
+    private func outdoorWindowRange(start: String, end: String) -> String {
+        guard let s = WxPublishISO.date(start), let e = WxPublishISO.date(end) else {
+            return "Recommended Window"
+        }
+        let fmt = DateFormatter()
+        fmt.timeStyle = .short
+        fmt.dateStyle = .none
+        return "\(fmt.string(from: s)) – \(fmt.string(from: e))"
     }
 
     // MARK: - Hourly Strip (Promoted Above Multi-Day Forecast)
@@ -267,8 +444,15 @@ struct SurfaceView: View {
     private var hourlyStrip: some View {
         let hours = store.payload?.forecast?.activeHourlyPeriods() ?? []
         return WxGlassCard(title: "Hourly Forecast", tag: hours.isEmpty ? nil : "\(min(hours.count, 24))H", accent: WxGlassTheme.cyan) {
-            if hours.isEmpty {
-                Text("No hourly periods")
+            if isInitialLoading {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                    Text("Loading hourly forecast…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WxGlassTheme.textSecondary)
+                }
+            } else if hours.isEmpty {
+                Text("Hourly forecast unavailable")
                     .font(.system(size: 13))
                     .foregroundStyle(WxGlassTheme.textSecondary)
             } else {
@@ -328,8 +512,15 @@ struct SurfaceView: View {
         let weekMax = max(weekMin + 1, allTemps.max() ?? 80)
 
         return WxGlassCard(title: "7-Day Forecast", tag: "NWS", accent: WxGlassTheme.cyan) {
-            if rows.isEmpty {
-                Text("No day periods")
+            if isInitialLoading {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                    Text("Loading 7-day outlook…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WxGlassTheme.textSecondary)
+                }
+            } else if rows.isEmpty {
+                Text("Extended forecast unavailable")
                     .font(.system(size: 13))
                     .foregroundStyle(WxGlassTheme.textSecondary)
             } else {

@@ -22,6 +22,22 @@ enum WxWidgetCache {
     }
 
     static func read(from directory: URL) -> (WxWidgetSnapshot, Data?) {
+        guard FileManager.default.fileExists(atPath: directory.path) else {
+            return (.placeholder, nil)
+        }
+        var result: (WxWidgetSnapshot, Data?) = (.placeholder, nil)
+        var coordError: NSError?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: directory, options: .withoutChanges, error: &coordError) { coordDir in
+            result = readUncoordinated(from: coordDir)
+        }
+        if coordError != nil {
+            return readUncoordinated(from: directory)
+        }
+        return result
+    }
+
+    private static func readUncoordinated(from directory: URL) -> (WxWidgetSnapshot, Data?) {
         let snapshotURL = directory.appendingPathComponent(WxAppGroup.snapshotFile)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -48,14 +64,30 @@ enum WxWidgetCache {
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(snapshot)
-        let snapshotURL = directory.appendingPathComponent(WxAppGroup.snapshotFile)
-        try data.write(to: snapshotURL, options: .atomic)
-        let radarURL = directory.appendingPathComponent(WxAppGroup.radarFile)
         let stored = radarPNG.flatMap { RadarThumb.accepted($0) ?? RadarThumb.png(data: $0) }
-        if let stored {
-            try stored.write(to: radarURL, options: .atomic)
-        } else if fileManager.fileExists(atPath: radarURL.path) {
-            try fileManager.removeItem(at: radarURL)
+
+        var coordError: NSError?
+        var writeError: Error?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(writingItemAt: directory, options: .forReplacing, error: &coordError) { coordDir in
+            do {
+                let snapshotURL = coordDir.appendingPathComponent(WxAppGroup.snapshotFile)
+                try data.write(to: snapshotURL, options: .atomic)
+                let radarURL = coordDir.appendingPathComponent(WxAppGroup.radarFile)
+                if let stored {
+                    try stored.write(to: radarURL, options: .atomic)
+                } else if fileManager.fileExists(atPath: radarURL.path) {
+                    try fileManager.removeItem(at: radarURL)
+                }
+            } catch {
+                writeError = error
+            }
+        }
+        if let writeError {
+            throw writeError
+        }
+        if let coordError {
+            throw coordError
         }
     }
 }

@@ -1,17 +1,62 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Tactical Sensors & Solar Ephemeris Tab
+// MARK: - Tactical Sensors, Climate, Outlooks & Sounding Hub Tab
 
 struct TacticalView: View {
     @EnvironmentObject private var store: IOSStore
 
     var body: some View {
+        VStack(spacing: 8) {
+            subTabStrip
+                .padding(.horizontal, 14)
+                .padding(.top, 2)
+
+            switch store.tacticalSubTab {
+            case .sensors:
+                sensorsContent
+            case .climate:
+                ClimateView()
+            case .outlooks:
+                OutlooksView()
+            case .sounding:
+                SoundingView()
+            }
+        }
+    }
+
+    private var subTabStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(TacticalSubTab.allCases) { sub in
+                    let active = (store.tacticalSubTab == sub)
+                    Button {
+                        store.selectTacticalSubTab(sub)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: sub.symbol)
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(sub.rawValue)
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(active ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: active)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tactical.subtab.\(sub.rawValue)")
+                }
+            }
+        }
+    }
+
+    private var sensorsContent: some View {
         let conditions = store.payload?.conditions
         let air = conditions?.airQuality ?? store.payload?.airQuality
         let astro = conditions?.astronomy ?? store.payload?.astronomy
 
-        ScrollView(showsIndicators: false) {
+        return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     Image(systemName: "safari.fill")
@@ -24,11 +69,19 @@ struct TacticalView: View {
                 }
                 .padding(.horizontal, 2)
 
-                if let error = store.surfaceError, store.payload == nil {
-                    Text(error)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(WxGlassTheme.conditionRed)
-                        .accessibilityIdentifier("wx.error")
+                if store.isLoading && store.payload == nil {
+                    HStack(spacing: 8) {
+                        ProgressView().tint(WxGlassTheme.cyan)
+                        Text("Loading tactical sensor array…")
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                    }
+                }
+
+                if let error = store.surfaceError, !error.isEmpty {
+                    WxErrorBanner(message: error) {
+                        await store.refreshVisible()
+                    }
                 }
 
                 // 1. Solar Orbit & Lunar Ephemeris Card
@@ -104,9 +157,12 @@ struct TacticalView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 6)
+            .padding(.top, 2)
             .padding(.bottom, 8)
             .accessibilityElement(children: .contain)
+        }
+        .refreshable {
+            await store.refreshVisible()
         }
         .wxDockScrollClearance()
     }
@@ -312,10 +368,12 @@ private let iosRadarProducts: [IOSRadarProductItem] = [
 ]
 
 private let iosRadarRadii: [(Double, String)] = [
+    (0, "Auto (Viewport)"),
     (150, "150 km Local"),
     (200, "200 km Metro"),
     (500, "500 km Regional"),
     (1000, "1000 km Synoptic"),
+    (2000, "2000 km Continental"),
 ]
 
 struct RadarTabView: View {
@@ -324,8 +382,7 @@ struct RadarTabView: View {
 
     var body: some View {
         ZStack {
-            // 1. Full-Viewport MapKit / Scope Radar Stage (extends behind floating glass dock)
-            radarStage
+            IOSRadarStageView(store: store, loop: store.radarLoop, recenterID: recenterID)
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -336,26 +393,22 @@ struct RadarTabView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 8)
 
-            // 2. Floating Top & Bottom Liquid Glass Radar Chrome
             VStack(spacing: 8) {
                 floatingRadarHeader
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
 
                 if let error = store.radarError, !error.isEmpty {
-                    Text(error)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(WxGlassTheme.conditionRed)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .wxFrostedCapsule(accent: WxGlassTheme.conditionRed)
-                        .accessibilityIdentifier("wx.error")
+                    WxErrorBanner(message: error) {
+                        await store.loadRadar()
+                    }
+                    .padding(.horizontal, 18)
                 }
 
                 Spacer(minLength: 8)
 
                 if store.radar != nil {
-                    floatingRadarTransport
+                    IOSRadarTransportView(store: store, loop: store.radarLoop)
                         .padding(.horizontal, 18)
                         .padding(.bottom, 74)
                 }
@@ -367,11 +420,156 @@ struct RadarTabView: View {
     }
 
     @ViewBuilder
-    private var radarStage: some View {
+    private var floatingRadarHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let radar = store.radar {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(WxGlassTheme.nominalGreen)
+                        .frame(width: 6, height: 6)
+                        .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(radar.productLabel)
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("radar.product")
+                        Text(radar.location)
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let station = radar.station, !station.isEmpty {
+                        Text(station.uppercased())
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.cyanSoft)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(WxGlassTheme.cyan.opacity(0.16), in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+            }
+
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(iosRadarProducts) { item in
+                        Button {
+                            store.setRadarProduct(item.id)
+                        } label: {
+                            HStack {
+                                Text(item.full)
+                                if store.selectedRadarProduct == item.id {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    let activeName = iosRadarProducts.first(where: { $0.id == store.selectedRadarProduct })?.short ?? "Composite"
+                    HStack(spacing: 4) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.cyan)
+                        Text(activeName)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+                }
+                .accessibilityIdentifier("radar.productMenu")
+
+                Menu {
+                    ForEach(iosRadarRadii, id: \.0) { radius, label in
+                        Button {
+                            store.setRadarRadius(radius)
+                        } label: {
+                            HStack {
+                                Text(label)
+                                if abs(store.selectedRadarRadius - radius) < 1 {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    let radiusText = store.selectedRadarRadius <= 0 ? "Auto" : "\(Int(store.selectedRadarRadius)) km"
+                    HStack(spacing: 4) {
+                        Image(systemName: "circle.dashed")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.cyanSoft)
+                        Text(radiusText)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+                }
+                .accessibilityIdentifier("radar.scaleMenu")
+
+                Spacer(minLength: 2)
+
+                Button {
+                    if store.radarHasCustomBBox || store.radar == nil {
+                        store.recenterRadar()
+                    } else {
+                        recenterID += 1
+                    }
+                } label: {
+                    Image(systemName: "scope")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
+                        .frame(width: 32, height: 30)
+                        .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Recenter radar")
+
+                Button {
+                    Task { await store.loadRadar() }
+                } label: {
+                    Group {
+                        if store.radarLoading {
+                            ProgressView().controlSize(.mini).tint(WxGlassTheme.cyan)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(WxGlassTheme.cyan)
+                        }
+                    }
+                    .frame(width: 32, height: 30)
+                    .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+                }
+                .buttonStyle(.plain)
+                .disabled(store.radarLoading)
+                .accessibilityLabel("Refresh radar")
+            }
+        }
+    }
+}
+
+private struct IOSRadarStageView: View {
+    @ObservedObject var store: IOSStore
+    @ObservedObject var loop: IOSRadarLoopState
+    let recenterID: Int
+
+    var body: some View {
         if let radar = store.radar,
            radar.bbox != nil,
            radar.center != nil,
-           let cgImage = store.currentRadarImage {
+           let cgImage = loop.currentImage {
             IOSRadarMapView(
                 payload: radar,
                 cgImage: cgImage,
@@ -383,7 +581,7 @@ struct RadarTabView: View {
                 }
             )
             .accessibilityIdentifier("radar.image")
-        } else if let cgImage = store.currentRadarImage {
+        } else if let cgImage = loop.currentImage {
             ZStack {
                 tacticalScopeBackdrop
                 Image(uiImage: UIImage(cgImage: cgImage))
@@ -449,173 +647,39 @@ struct RadarTabView: View {
         }
         .allowsHitTesting(false)
     }
+}
 
-    @ViewBuilder
-    private var floatingRadarHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let radar = store.radar {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(WxGlassTheme.nominalGreen)
-                        .frame(width: 6, height: 6)
-                        .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
+private struct IOSRadarTransportView: View {
+    @ObservedObject var store: IOSStore
+    @ObservedObject var loop: IOSRadarLoopState
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(radar.productLabel)
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                            .foregroundStyle(WxGlassTheme.textPrimary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("radar.product")
-                        Text(radar.location)
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(WxGlassTheme.textSecondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if let station = radar.station, !station.isEmpty {
-                        Text(station.uppercased())
-                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxGlassTheme.cyanSoft)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(WxGlassTheme.cyan.opacity(0.16), in: Capsule())
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .wxFrostedCapsule(accent: WxGlassTheme.cyan)
-            }
-
-            // Product, Scale, Recenter & Refresh Pills
-            HStack(spacing: 6) {
-                Menu {
-                    ForEach(iosRadarProducts) { item in
-                        Button {
-                            store.setRadarProduct(item.id)
-                        } label: {
-                            HStack {
-                                Text(item.full)
-                                if store.selectedRadarProduct == item.id {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    let activeName = iosRadarProducts.first(where: { $0.id == store.selectedRadarProduct })?.short ?? "Composite"
-                    HStack(spacing: 4) {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(WxGlassTheme.cyan)
-                        Text(activeName)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(WxGlassTheme.textPrimary)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(WxGlassTheme.textSecondary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .wxFrostedCapsule(accent: WxGlassTheme.cyan)
-                }
-
-                Menu {
-                    ForEach(iosRadarRadii, id: \.0) { radius, label in
-                        Button {
-                            store.setRadarRadius(radius)
-                        } label: {
-                            HStack {
-                                Text(label)
-                                if abs(store.selectedRadarRadius - radius) < 1 {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "circle.dashed")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(WxGlassTheme.cyanSoft)
-                        Text("\(Int(store.selectedRadarRadius)) km")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(WxGlassTheme.textPrimary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .wxFrostedCapsule(accent: WxGlassTheme.cyan)
-                }
-
-                Spacer(minLength: 2)
-
-                Button {
-                    recenterID += 1
-                    if store.radarHasCustomBBox {
-                        Task { await store.loadRadar() }
-                    }
-                } label: {
-                    Image(systemName: "scope")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(WxGlassTheme.textPrimary)
-                        .frame(width: 32, height: 30)
-                        .wxFrostedCapsule(accent: WxGlassTheme.cyan)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Recenter radar")
-
-                Button {
-                    Task { await store.loadRadar() }
-                } label: {
-                    Group {
-                        if store.radarLoading {
-                            ProgressView().controlSize(.mini).tint(WxGlassTheme.cyan)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(WxGlassTheme.cyan)
-                        }
-                    }
-                    .frame(width: 32, height: 30)
-                    .wxFrostedCapsule(accent: WxGlassTheme.cyan)
-                }
-                .buttonStyle(.plain)
-                .disabled(store.radarLoading)
-                .accessibilityLabel("Refresh radar")
-            }
-        }
-    }
-
-    private var floatingRadarTransport: some View {
-        let frameCount = store.radarPictures.count
+    var body: some View {
+        let frameCount = loop.pictures.count
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
-                // Play / Pause Capsule Button
                 Button {
                     store.toggleRadarPlayback()
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: store.loopPlaying ? "pause.fill" : "play.fill")
+                        Image(systemName: loop.loopPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 11, weight: .bold))
-                        Text(store.loopPlaying ? "Loop" : "Held")
+                        Text(loop.loopPlaying ? "Loop" : "Held")
                             .font(.system(size: 11.5, weight: .bold, design: .rounded))
                             .accessibilityIdentifier("radar.transport")
                     }
-                    .foregroundStyle(store.loopPlaying ? Color(red: 0.03, green: 0.07, blue: 0.14) : WxGlassTheme.cyan)
+                    .foregroundStyle(loop.loopPlaying ? Color(red: 0.03, green: 0.07, blue: 0.14) : WxGlassTheme.cyan)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        store.loopPlaying ? WxGlassTheme.cyan : Color.white.opacity(0.08),
+                        loop.loopPlaying ? WxGlassTheme.cyan : Color.white.opacity(0.08),
                         in: Capsule()
                     )
                 }
                 .buttonStyle(.plain)
                 .disabled(frameCount <= 1)
 
-                // Step Backward / Forward
                 if frameCount > 1 {
                     HStack(spacing: 4) {
                         Button {
@@ -642,11 +706,10 @@ struct RadarTabView: View {
                     }
                 }
 
-                // Frame Scrubber Ticks
                 if frameCount > 1 {
                     HStack(spacing: 4) {
                         ForEach(0..<frameCount, id: \.self) { idx in
-                            let active = (idx == store.loopFrame)
+                            let active = (idx == loop.loopFrame)
                             Button {
                                 store.seekRadarFrame(to: idx)
                             } label: {
@@ -663,14 +726,13 @@ struct RadarTabView: View {
                 }
 
                 if frameCount > 0 {
-                    Text("\(store.loopFrame + 1)/\(frameCount)")
+                    Text("\(loop.loopFrame + 1)/\(frameCount)")
                         .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textPrimary)
                         .accessibilityIdentifier("radar.frame")
                 }
             }
 
-            // dBZ Intensity Legend Bar + Timestamp
             HStack(spacing: 8) {
                 Text("dBZ")
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
@@ -710,7 +772,7 @@ struct RadarTabView: View {
     }
 
     private var formattedValidTime: String? {
-        guard let iso = store.currentRadarValidTime, !iso.isEmpty else { return nil }
+        guard let iso = loop.currentValidTime(fallback: store.radar?.validTime), !iso.isEmpty else { return nil }
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = parser.date(from: iso) {
@@ -724,10 +786,11 @@ struct RadarTabView: View {
     }
 }
 
-// MARK: - Severe Weather & ConditionPanel Tab
+// MARK: - Severe Weather, Alert Detail Sheet & ConditionPanel Tab
 
 struct SevereView: View {
     @EnvironmentObject private var store: IOSStore
+    @State private var selectedAlert: Alert?
 
     var body: some View {
         let alerts = store.payload?.alerts ?? []
@@ -741,13 +804,15 @@ struct SevereView: View {
                             .font(.system(size: 13, weight: .medium, design: .rounded))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                     }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.06), in: WxGlassTheme.cardShape())
                 }
 
                 if let error = store.severeError, !error.isEmpty {
-                    Text(error)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(WxGlassTheme.conditionRed)
-                        .accessibilityIdentifier("wx.error")
+                    WxErrorBanner(message: error) {
+                        await store.loadSevere()
+                    }
                 }
 
                 if let summary = store.spc?.convectiveSummary, !summary.isEmpty {
@@ -763,12 +828,47 @@ struct SevereView: View {
                     .padding(.horizontal, 2)
                 }
 
-                // 1. Active NWS Alerts with Starfleet ConditionPanel
+                // Quick links to WFO Briefing & Upper-Air Sounding
+                HStack(spacing: 8) {
+                    Button {
+                        store.selectTacticalSubTab(.outlooks)
+                        store.tab = .tactical
+                    } label: {
+                        Label("WFO Briefing", systemImage: "doc.text.magnifyingglass")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.cyan)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        store.selectTacticalSubTab(.sounding)
+                        store.tab = .tactical
+                    } label: {
+                        Label("Upper-Air Sounding", systemImage: "wind")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .wxFrostedCapsule(accent: WxGlassTheme.gold)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // 1. Active NWS Alerts with Starfleet ConditionPanel (tap for full Alert detail sheet)
                 if !alerts.isEmpty {
                     WxGlassCard(title: "Active NWS Alerts", tag: "\(alerts.count) ACTIVE", accent: WxGlassTheme.conditionRed) {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(alerts) { alert in
-                                severeAlertRow(alert)
+                                Button {
+                                    selectedAlert = alert
+                                } label: {
+                                    severeAlertRow(alert)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("severe.alertRow")
                             }
                         }
                     }
@@ -809,8 +909,14 @@ struct SevereView: View {
             .padding(.bottom, 8)
             .accessibilityElement(children: .contain)
         }
+        .refreshable {
+            await store.refreshVisible()
+        }
         .wxDockScrollClearance()
         .accessibilityIdentifier("severe.root")
+        .sheet(item: $selectedAlert) { alert in
+            AlertDetailSheet(alert: alert)
+        }
     }
 
     private func severeAlertRow(_ alert: Alert) -> some View {
@@ -833,6 +939,13 @@ struct SevereView: View {
                             .lineLimit(3)
                     }
 
+                    if let area = alert.area, !area.isEmpty {
+                        Text(area)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+
                     if let expires = alert.expires, !expires.isEmpty {
                         Text("Expires \(expires)")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -840,14 +953,17 @@ struct SevereView: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(WxGlassTheme.textMuted)
             }
 
             if let instruction = alert.instruction, !instruction.isEmpty {
                 Text(instruction)
                     .font(.system(size: 12))
                     .foregroundStyle(WxGlassTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
             }
         }
         .padding(10)
@@ -909,6 +1025,111 @@ struct SevereView: View {
     }
 }
 
+struct AlertDetailSheet: View {
+    let alert: Alert
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let band = ConditionBand.from(severity: alert.severity) ?? (alert.isWarning ? .red : .yellow)
+        let accent = band == .red ? WxGlassTheme.conditionRed : WxGlassTheme.gold
+
+        NavigationStack {
+            ZStack {
+                WxAtmosphereCanvas(regime: .severe)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 12) {
+                            ConditionPanel(band: band, size: 76)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(alert.event)
+                                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                                    .foregroundStyle(accent)
+                                HStack(spacing: 6) {
+                                    if let sev = alert.severity, !sev.isEmpty {
+                                        detailBadge(sev.uppercased(), color: accent)
+                                    }
+                                    if let urg = alert.urgency, !urg.isEmpty {
+                                        detailBadge(urg.uppercased(), color: WxGlassTheme.cyan)
+                                    }
+                                }
+                            }
+                        }
+
+                        if let headline = alert.headline, !headline.isEmpty {
+                            Text(headline)
+                                .font(.system(size: 14.5, weight: .semibold))
+                                .foregroundStyle(WxGlassTheme.textPrimary)
+                        }
+
+                        if let area = alert.area, !area.isEmpty {
+                            WxGlassCard(title: "Affected Area", tag: "GEO", accent: accent) {
+                                Text(area)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(WxGlassTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+
+                        if (alert.effective != nil && !alert.effective!.isEmpty) || (alert.expires != nil && !alert.expires!.isEmpty) {
+                            WxGlassCard(title: "Validity Window", tag: "NWS", accent: WxGlassTheme.cyan) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if let eff = alert.effective, !eff.isEmpty {
+                                        Text("Effective: \(eff)")
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(WxGlassTheme.textSecondary)
+                                    }
+                                    if let exp = alert.expires, !exp.isEmpty {
+                                        Text("Expires: \(exp)")
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(WxGlassTheme.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        if let instruction = alert.instruction, !instruction.isEmpty {
+                            WxGlassCard(title: "Protective Action", tag: "ACTION", accent: WxGlassTheme.gold) {
+                                Text(instruction)
+                                    .font(.system(size: 13.5))
+                                    .foregroundStyle(WxGlassTheme.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+
+                        if let description = alert.description, !description.isEmpty {
+                            WxGlassCard(title: "Full Description", tag: "DETAILS", accent: WxGlassTheme.cyan) {
+                                Text(description)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(WxGlassTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Alert Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .accessibilityIdentifier("alert.detailSheet")
+    }
+
+    private func detailBadge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.16), in: Capsule())
+    }
+}
+
 // MARK: - Tropical Cyclones & NHC Invests Tab
 
 struct TropicsTabView: View {
@@ -927,13 +1148,15 @@ struct TropicsTabView: View {
                             .font(.system(size: 13, weight: .medium, design: .rounded))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                     }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.06), in: WxGlassTheme.cardShape())
                 }
 
                 if let error = store.tropicsError, !error.isEmpty {
-                    Text(error)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(WxGlassTheme.conditionRed)
-                        .accessibilityIdentifier("wx.error")
+                    WxErrorBanner(message: error) {
+                        await store.loadTropics()
+                    }
                 }
 
                 if storms.isEmpty && !store.tropicsLoading && store.tropicsError == nil && store.tropics != nil {
@@ -993,6 +1216,9 @@ struct TropicsTabView: View {
             .padding(.top, 6)
             .padding(.bottom, 8)
             .accessibilityElement(children: .contain)
+        }
+        .refreshable {
+            await store.refreshVisible()
         }
         .wxDockScrollClearance()
         .accessibilityIdentifier("tropics.root")
@@ -1075,6 +1301,8 @@ struct ConfigView: View {
     @EnvironmentObject private var store: IOSStore
     @State private var draft: String = ""
     @State private var units: String = "imperial"
+    @State private var provider: String = "auto"
+    @State private var notifications: Bool = true
 
     var body: some View {
         let cleanDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1096,7 +1324,6 @@ struct ConfigView: View {
                 // 1. Primary Dark-Glass Location & Units Card
                 WxGlassCard(title: "Station & Telemetry Units", tag: units.uppercased(), accent: WxGlassTheme.cyan) {
                     VStack(alignment: .leading, spacing: 12) {
-                        // Dark-Glass Concentric Search Input
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 14, weight: .semibold))
@@ -1145,7 +1372,6 @@ struct ConfigView: View {
                                 .strokeBorder(WxGlassTheme.cyan.opacity(0.36), lineWidth: 1)
                         )
 
-                        // Sculpted Segmented Unit Selector
                         Picker("Units", selection: $units) {
                             Text("Imperial (°F)").tag("imperial")
                             Text("Metric (°C)").tag("metric")
@@ -1158,7 +1384,6 @@ struct ConfigView: View {
                             store.save(place: target, units: nextUnits)
                         }
 
-                        // Primary Action Capsules
                         HStack(spacing: 10) {
                             Button {
                                 store.save(place: draft, units: units)
@@ -1192,9 +1417,13 @@ struct ConfigView: View {
                                 }
                             } label: {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "location.fill")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                        .foregroundStyle(WxGlassTheme.cyan)
+                                    if store.isLocating {
+                                        ProgressView().controlSize(.mini).tint(WxGlassTheme.cyan)
+                                    } else {
+                                        Image(systemName: "location.fill")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(WxGlassTheme.cyan)
+                                    }
                                     Text("Use current location")
                                         .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                                         .foregroundStyle(WxGlassTheme.textPrimary)
@@ -1208,6 +1437,7 @@ struct ConfigView: View {
                                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
+                            .disabled(store.isLocating)
                             .accessibilityIdentifier("config.locate")
                         }
 
@@ -1218,7 +1448,7 @@ struct ConfigView: View {
                     }
                 }
 
-                // 2. Pinned Favorites & Recent Stations Card
+                // 2. Pinned Favorites Grid & Recent Stations Card
                 WxGlassCard(
                     title: "Pinned & Recent Stations",
                     tag: store.favorites.isEmpty ? nil : "\(store.favorites.count) PINNED",
@@ -1226,29 +1456,33 @@ struct ConfigView: View {
                 ) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !store.favorites.isEmpty {
-                            VStack(spacing: 8) {
+                            LazyVGrid(
+                                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                                spacing: 8
+                            ) {
                                 ForEach(store.favorites) { fav in
-                                    HStack(spacing: 10) {
+                                    let isActive = store.place.caseInsensitiveCompare(fav.value) == .orderedSame
+                                    HStack(spacing: 6) {
                                         Button {
                                             draft = fav.value
                                             store.save(place: fav.value, units: units)
                                         } label: {
-                                            HStack(spacing: 8) {
+                                            HStack(spacing: 6) {
                                                 Image(systemName: "star.fill")
-                                                    .font(.system(size: 12))
+                                                    .font(.system(size: 11))
                                                     .foregroundStyle(WxGlassTheme.gold)
-                                                Text(fav.name)
-                                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                                                    .foregroundStyle(WxGlassTheme.textPrimary)
-                                                Spacer()
-                                                if store.place.caseInsensitiveCompare(fav.value) == .orderedSame {
-                                                    Text("ACTIVE")
-                                                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                                        .foregroundStyle(WxGlassTheme.cyan)
-                                                        .padding(.horizontal, 7)
-                                                        .padding(.vertical, 2)
-                                                        .background(WxGlassTheme.cyan.opacity(0.14), in: Capsule())
+                                                VStack(alignment: .leading, spacing: 1) {
+                                                    Text(fav.name)
+                                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                                        .foregroundStyle(WxGlassTheme.textPrimary)
+                                                        .lineLimit(1)
+                                                    if isActive {
+                                                        Text("ACTIVE")
+                                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                                            .foregroundStyle(WxGlassTheme.cyan)
+                                                    }
                                                 }
+                                                Spacer(minLength: 0)
                                             }
                                         }
                                         .buttonStyle(.plain)
@@ -1257,15 +1491,22 @@ struct ConfigView: View {
                                             store.removeFavorite(fav.name)
                                         } label: {
                                             Image(systemName: "minus.circle.fill")
-                                                .font(.system(size: 14))
+                                                .font(.system(size: 13))
                                                 .foregroundStyle(WxGlassTheme.textMuted)
                                         }
                                         .buttonStyle(.plain)
                                         .accessibilityLabel("Remove \(fav.name)")
                                     }
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, 10)
                                     .padding(.vertical, 9)
-                                    .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
+                                    .background(
+                                        isActive ? WxGlassTheme.cyan.opacity(0.12) : Color.white.opacity(0.05),
+                                        in: WxGlassTheme.nestedShape()
+                                    )
+                                    .overlay(
+                                        WxGlassTheme.nestedShape()
+                                            .strokeBorder(isActive ? WxGlassTheme.cyan.opacity(0.45) : Color.white.opacity(0.10), lineWidth: 0.8)
+                                    )
                                 }
                             }
                         } else {
@@ -1274,7 +1515,6 @@ struct ConfigView: View {
                                 .foregroundStyle(WxGlassTheme.textSecondary)
                         }
 
-                        // Quick Regional Presets / Recents Strip
                         let suggestions = store.recentLocations.isEmpty
                             ? ["Fort Wayne, IN", "New Haven, IN", "Milwaukee, WI", "Chicago, IL"]
                             : Array(store.recentLocations.prefix(6))
@@ -1305,6 +1545,43 @@ struct ConfigView: View {
                         }
                     }
                 }
+
+                // 3. Provider & Alert Notification Preferences
+                WxGlassCard(title: "Feed & Alert Preferences", tag: "CONFIG", accent: WxGlassTheme.periwinkle) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Weather Provider")
+                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
+                            Picker("Provider", selection: $provider) {
+                                Text("Auto").tag("auto")
+                                Text("NWS").tag("nws")
+                                Text("Open-Meteo").tag("openmeteo")
+                            }
+                            .pickerStyle(.segmented)
+                            .onChange(of: provider) { _, nextProvider in
+                                guard nextProvider != store.providerPreference else { return }
+                                store.applyConfigPreferences(provider: nextProvider, notifications: notifications)
+                            }
+                        }
+
+                        Toggle(isOn: $notifications) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Severe Weather Notifications")
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(WxGlassTheme.textPrimary)
+                                Text("Local alert notifications during foreground & background refresh.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(WxGlassTheme.textMuted)
+                            }
+                        }
+                        .tint(WxGlassTheme.cyan)
+                        .onChange(of: notifications) { _, enabled in
+                            guard enabled != store.notificationsEnabled else { return }
+                            store.applyConfigPreferences(provider: provider, notifications: enabled)
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 14)
             .padding(.top, 6)
@@ -1316,6 +1593,8 @@ struct ConfigView: View {
         .onAppear {
             draft = store.place
             units = store.units
+            provider = store.providerPreference
+            notifications = store.notificationsEnabled
             store.reloadSavedStations()
         }
         .onChange(of: store.place) { _, place in
@@ -1323,6 +1602,12 @@ struct ConfigView: View {
         }
         .onChange(of: store.units) { _, nextUnits in
             units = nextUnits
+        }
+        .onChange(of: store.providerPreference) { _, nextProvider in
+            provider = nextProvider
+        }
+        .onChange(of: store.notificationsEnabled) { _, nextEnabled in
+            notifications = nextEnabled
         }
     }
 }

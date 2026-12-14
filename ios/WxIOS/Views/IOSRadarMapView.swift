@@ -2,6 +2,69 @@ import MapKit
 import SwiftUI
 import UIKit
 
+/// Pure geometric helpers for radar map regions, bbox coverage checks, and key derivation.
+enum IOSRadarMapGeometry {
+    static func locationKey(for payload: RadarPayload) -> String {
+        payload.location.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func region(
+        center: RadarCenter,
+        payloadRadiusKm: Double?,
+        targetRadiusKm: Double,
+        bbox: RadarBBox?
+    ) -> MKCoordinateRegion {
+        let centerCoord = CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon)
+        let resolvedKm: Double
+        if let r = payloadRadiusKm, r > 0 {
+            resolvedKm = max(80.0, r)
+        } else if targetRadiusKm > 0 {
+            resolvedKm = max(80.0, targetRadiusKm)
+        } else if let bbox {
+            let latKm = max(80.0, abs(bbox.maxLat - bbox.minLat) * 111.0 / 2.0)
+            resolvedKm = latKm
+        } else {
+            resolvedKm = 200.0
+        }
+        let diameterMeters = resolvedKm * 2.0 * 1000.0
+        return MKCoordinateRegion(
+            center: centerCoord,
+            latitudinalMeters: diameterMeters,
+            longitudinalMeters: diameterMeters
+        )
+    }
+
+    static func needsRefetch(visibleRegion: MKCoordinateRegion, overlayBBox: RadarBBox) -> Bool {
+        guard visibleRegion.span.latitudeDelta > 0.001, visibleRegion.span.longitudeDelta > 0.001 else {
+            return false
+        }
+        let visMinLat = visibleRegion.center.latitude - visibleRegion.span.latitudeDelta / 2.0
+        let visMaxLat = visibleRegion.center.latitude + visibleRegion.span.latitudeDelta / 2.0
+        let visMinLon = visibleRegion.center.longitude - visibleRegion.span.longitudeDelta / 2.0
+        let visMaxLon = visibleRegion.center.longitude + visibleRegion.span.longitudeDelta / 2.0
+
+        let marginLat = visibleRegion.span.latitudeDelta * 0.02
+        let marginLon = visibleRegion.span.longitudeDelta * 0.02
+        let uncovered = (visMinLat < overlayBBox.minLat - marginLat) ||
+            (visMaxLat > overlayBBox.maxLat + marginLat) ||
+            (visMinLon < overlayBBox.minLon - marginLon) ||
+            (visMaxLon > overlayBBox.maxLon + marginLon)
+        let overzoomed = visibleRegion.span.latitudeDelta < (overlayBBox.maxLat - overlayBBox.minLat) * 0.35
+        return uncovered || overzoomed
+    }
+
+    static func paddedBBox(for region: MKCoordinateRegion) -> RadarBBox {
+        let padLat = region.span.latitudeDelta * 0.20
+        let padLon = region.span.longitudeDelta * 0.20
+        return RadarBBox(
+            minLat: max(-85.0, region.center.latitude - region.span.latitudeDelta / 2.0 - padLat),
+            minLon: max(-179.0, region.center.longitude - region.span.longitudeDelta / 2.0 - padLon),
+            maxLat: min(85.0, region.center.latitude + region.span.latitudeDelta / 2.0 + padLat),
+            maxLon: min(179.0, region.center.longitude + region.span.longitudeDelta / 2.0 + padLon)
+        )
+    }
+}
+
 final class IOSRadarMapOverlay: NSObject, MKOverlay {
     let coordinate: CLLocationCoordinate2D
     let boundingMapRect: MKMapRect
@@ -39,11 +102,12 @@ final class IOSRadarMapOverlayRenderer: MKOverlayRenderer {
     }
 }
 
-/// Custom MKMapView that records genuine user touch interactions and triggers initial region fit once laid out.
+/// Custom MKMapView that records user touches and notifies on initial layout or size changes
+/// (rotation, iPad multitasking split resize) so the viewport can refit cleanly.
 final class IOSWxMapView: MKMapView {
     var userInteracted = false
-    var onDidLayoutForInitialRegion: (() -> Void)?
-    private var didApplyInitialLayout = false
+    var onBoundsChanged: ((_ isInitial: Bool) -> Void)?
+    private var lastLayoutSize: CGSize = .zero
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         userInteracted = true
@@ -52,9 +116,12 @@ final class IOSWxMapView: MKMapView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if !didApplyInitialLayout, bounds.width > 30, bounds.height > 30 {
-            didApplyInitialLayout = true
-            onDidLayoutForInitialRegion?()
+        let size = bounds.size
+        guard size.width > 30, size.height > 30 else { return }
+        if abs(size.width - lastLayoutSize.width) > 4 || abs(size.height - lastLayoutSize.height) > 4 {
+            let isInitial = (lastLayoutSize == .zero)
+            lastLayoutSize = size
+            onBoundsChanged?(isInitial)
         }
     }
 }
@@ -86,9 +153,9 @@ struct IOSRadarMapView: UIViewRepresentable {
         mapView.showsScale = false
 
         let coord = context.coordinator
-        mapView.onDidLayoutForInitialRegion = { [weak coord, weak mapView] in
+        mapView.onBoundsChanged = { [weak coord, weak mapView] isInitial in
             guard let coord, let mv = mapView else { return }
-            coord.applyRegionIfPossible(mapView: mv, animated: false)
+            coord.handleBoundsChanged(mapView: mv, isInitial: isInitial)
         }
 
         context.coordinator.update(
@@ -116,6 +183,15 @@ struct IOSRadarMapView: UIViewRepresentable {
         )
     }
 
+    static func dismantleUIView(_ uiView: IOSWxMapView, coordinator: Coordinator) {
+        coordinator.debounceWorkItem?.cancel()
+        coordinator.debounceWorkItem = nil
+        coordinator.pendingRegionToken = nil
+        coordinator.isSettingRegion = false
+        uiView.onBoundsChanged = nil
+        uiView.delegate = nil
+    }
+
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: IOSRadarMapView
         var currentOverlay: IOSRadarMapOverlay?
@@ -126,11 +202,20 @@ struct IOSRadarMapView: UIViewRepresentable {
         var isSettingRegion = false
         var debounceWorkItem: DispatchWorkItem?
         var regionToken = 0
+        var pendingRegionToken: Int?
 
         init(_ parent: IOSRadarMapView) {
             self.parent = parent
             self.lastRecenterID = parent.recenterID
             self.lastViewportRevision = parent.viewportRevision
+        }
+
+        func handleBoundsChanged(mapView: IOSWxMapView, isInitial: Bool) {
+            if isInitial || !mapView.userInteracted {
+                applyRegionIfPossible(mapView: mapView, animated: false)
+            } else {
+                checkCoverageAndScheduleUpdateIfNeeded(mapView: mapView)
+            }
         }
 
         func update(
@@ -142,7 +227,8 @@ struct IOSRadarMapView: UIViewRepresentable {
         ) {
             guard let bbox = payload.bbox, let center = payload.center else { return }
 
-            let locationKey = "\(payload.location):\(payload.product)"
+            // Exclude product from locationKey so switching radar products preserves pan/zoom.
+            let locationKey = IOSRadarMapGeometry.locationKey(for: payload)
             let locationChanged = (lastLocationKey != locationKey)
             lastLocationKey = locationKey
 
@@ -167,7 +253,16 @@ struct IOSRadarMapView: UIViewRepresentable {
                 mapView.addOverlay(overlay, level: .aboveRoads)
             }
 
-            if locationChanged || currentPin == nil {
+            let pinCoordsChanged: Bool
+            if let pin = currentPin {
+                pinCoordsChanged = abs(pin.coordinate.latitude - center.lat) >= 0.0001
+                    || abs(pin.coordinate.longitude - center.lon) >= 0.0001
+                    || pin.title != payload.location
+            } else {
+                pinCoordsChanged = true
+            }
+
+            if locationChanged || pinCoordsChanged {
                 if let existingPin = currentPin {
                     mapView.removeAnnotation(existingPin)
                 }
@@ -181,6 +276,7 @@ struct IOSRadarMapView: UIViewRepresentable {
             if forceCenter || locationChanged {
                 mapView.userInteracted = false
                 debounceWorkItem?.cancel()
+                debounceWorkItem = nil
                 applyRegionIfPossible(mapView: mapView, animated: animatedRegion)
             }
         }
@@ -189,61 +285,61 @@ struct IOSRadarMapView: UIViewRepresentable {
             guard mapView.bounds.width > 30, mapView.bounds.height > 30 else { return }
             guard let center = parent.payload.center else { return }
 
-            isSettingRegion = true
             regionToken += 1
             let token = regionToken
+            pendingRegionToken = token
+            isSettingRegion = true
 
-            let centerCoord = CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon)
-            let radiusKm = max(80.0, parent.payload.radiusKm ?? parent.targetRadiusKm)
-            let latDelta = (radiusKm * 2.0) / 111.0
-            let region = MKCoordinateRegion(
-                center: centerCoord,
-                span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: latDelta)
+            let region = IOSRadarMapGeometry.region(
+                center: center,
+                payloadRadiusKm: parent.payload.radiusKm,
+                targetRadiusKm: parent.targetRadiusKm,
+                bbox: parent.payload.bbox
             )
             mapView.setRegion(region, animated: animated)
-            let settleDelay: TimeInterval = animated ? 0.75 : 0.25
-            DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) { [weak self] in
-                guard let self, self.regionToken == token else { return }
+
+            // Safety release only if MapKit coalesces a no-op setRegion without invoking regionDidChangeAnimated.
+            let safetyTimeout: TimeInterval = animated ? 1.5 : 0.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + safetyTimeout) { [weak self] in
+                guard let self, self.pendingRegionToken == token else { return }
+                self.pendingRegionToken = nil
                 self.isSettingRegion = false
             }
         }
 
+        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            if let wxMap = mapView as? IOSWxMapView, wxMap.userInteracted, isSettingRegion {
+                isSettingRegion = false
+                pendingRegionToken = nil
+            }
+        }
+
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            if isSettingRegion {
+                isSettingRegion = false
+                pendingRegionToken = nil
+                if let wxMap = mapView as? IOSWxMapView, !wxMap.userInteracted {
+                    return
+                }
+            }
             guard let wxMap = mapView as? IOSWxMapView, wxMap.userInteracted else { return }
+            checkCoverageAndScheduleUpdateIfNeeded(mapView: wxMap)
+        }
+
+        private func checkCoverageAndScheduleUpdateIfNeeded(mapView: IOSWxMapView) {
             guard !isSettingRegion, parent.onBBoxNeedsUpdate != nil else { return }
             guard mapView.bounds.width > 30, mapView.bounds.height > 30 else { return }
 
             let region = mapView.region
-            guard region.span.latitudeDelta > 0.001, region.span.longitudeDelta > 0.001 else { return }
-
-            let visMinLat = region.center.latitude - region.span.latitudeDelta / 2.0
-            let visMaxLat = region.center.latitude + region.span.latitudeDelta / 2.0
-            let visMinLon = region.center.longitude - region.span.longitudeDelta / 2.0
-            let visMaxLon = region.center.longitude + region.span.longitudeDelta / 2.0
-
-            if let overlay = currentOverlay {
-                let marginLat = region.span.latitudeDelta * 0.02
-                let marginLon = region.span.longitudeDelta * 0.02
-                let uncovered = (visMinLat < overlay.bbox.minLat - marginLat) ||
-                    (visMaxLat > overlay.bbox.maxLat + marginLat) ||
-                    (visMinLon < overlay.bbox.minLon - marginLon) ||
-                    (visMaxLon > overlay.bbox.maxLon + marginLon)
-                let overzoomed = region.span.latitudeDelta < (overlay.bbox.maxLat - overlay.bbox.minLat) * 0.35
-                if !uncovered && !overzoomed { return }
+            if let overlay = currentOverlay,
+               !IOSRadarMapGeometry.needsRefetch(visibleRegion: region, overlayBBox: overlay.bbox) {
+                return
             }
 
             debounceWorkItem?.cancel()
             let item = DispatchWorkItem { [weak self, weak mapView] in
                 guard let self, let mv = mapView else { return }
-                let cur = mv.region
-                let padLat = cur.span.latitudeDelta * 0.20
-                let padLon = cur.span.longitudeDelta * 0.20
-                let newBBox = RadarBBox(
-                    minLat: max(-85.0, cur.center.latitude - cur.span.latitudeDelta / 2.0 - padLat),
-                    minLon: max(-179.0, cur.center.longitude - cur.span.longitudeDelta / 2.0 - padLon),
-                    maxLat: min(85.0, cur.center.latitude + cur.span.latitudeDelta / 2.0 + padLat),
-                    maxLon: min(179.0, cur.center.longitude + cur.span.longitudeDelta / 2.0 + padLon)
-                )
+                let newBBox = IOSRadarMapGeometry.paddedBBox(for: mv.region)
                 self.parent.onBBoxNeedsUpdate?(newBBox)
             }
             debounceWorkItem = item

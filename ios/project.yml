@@ -103,6 +103,7 @@ targets:
         config: Debug
       testTargets:
         - WxWidgetTests
+        - WxIOSTests
         - WxIOSUITests
   WxWidget:
     type: app-extension
@@ -168,6 +169,33 @@ targets:
         DEVELOPMENT_TEAM: ""
         TEST_HOST: ""
         BUNDLE_LOADER: ""
+      configs:
+        Debug:
+          SDKROOT: iphonesimulator
+          SUPPORTED_PLATFORMS: iphonesimulator
+        Release:
+          SDKROOT: iphonesimulator
+          SUPPORTED_PLATFORMS: iphonesimulator
+  WxIOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WxIOSTests
+    dependencies:
+      - target: WxIOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mwirges.wx.ios.tests
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/wx.app/wx"
+        BUNDLE_LOADER: "$(TEST_HOST)"
       configs:
         Debug:
           SDKROOT: iphonesimulator

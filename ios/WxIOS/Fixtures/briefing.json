@@ -1,0 +1,27 @@
+{
+  "location": "New Haven, IN",
+  "latitude": 41.0706,
+  "longitude": -85.0144,
+  "wfo": "IWX",
+  "fetched_at": "2026-10-25T18:00:00Z",
+  "afd": {
+    "product_id": "FXUS63 KIWX 251800",
+    "wfo": "IWX",
+    "issuing_office": "NWS Northern Indiana",
+    "issued_at": "2026-10-25T18:00:00Z",
+    "key_messages": "Fixture mild and dry pattern persists through midweek.",
+    "synopsis": "Surface high pressure drifts east across the southern Great Lakes.",
+    "short_term": "Clear skies tonight with light southwest flow.",
+    "long_term": "Next frontal boundary arrives Friday with scattered showers.",
+    "forecaster": "Fixture Forecaster"
+  },
+  "hwo": {
+    "product_id": "FLUS43 KIWX 251800",
+    "wfo": "IWX",
+    "issuing_office": "NWS Northern Indiana",
+    "issued_at": "2026-10-25T18:00:00Z",
+    "day1": "No hazardous weather is expected at this time.",
+    "days_2_to_7": "No hazardous weather is expected at this time.",
+    "no_hazards": true
+  }
+}

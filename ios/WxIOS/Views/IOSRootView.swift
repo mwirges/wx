@@ -39,6 +39,8 @@ struct IOSRootView: View {
         ZStack(alignment: .bottom) {
             WxAtmosphereCanvas(regime: store.atmosphereRegime)
 
+            keyboardShortcutsOverlay
+
             VStack(spacing: 6) {
                 floatingTopCapsule
                     .padding(.horizontal, 12)
@@ -62,7 +64,7 @@ struct IOSRootView: View {
                 }
 
                 if store.showsPowerProbe {
-                    powerProbe
+                    PowerProbeView(store: store, loop: store.radarLoop)
                 }
                 if store.showsLiveProbe {
                     liveProbe
@@ -96,28 +98,45 @@ struct IOSRootView: View {
         }
     }
 
-    // MARK: - Floating Location & Sync Bridge Capsule
+    // MARK: - iPad Keyboard Shortcuts (⌘R, ⌘1..6)
+
+    private var keyboardShortcutsOverlay: some View {
+        HStack(spacing: 0) {
+            Button("") {
+                Task { await store.refreshVisible() }
+            }
+            .keyboardShortcut("r", modifiers: .command)
+
+            ForEach(Array(IOSTab.allCases.enumerated()), id: \.element.id) { index, targetTab in
+                if let digit = "\(index + 1)".first {
+                    Button("") {
+                        store.tab = targetTab
+                        syncPane()
+                    }
+                    .keyboardShortcut(KeyEquivalent(digit), modifiers: .command)
+                }
+            }
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Floating Location, Freshness Pill & Explicit Refresh Capsule
 
     private var floatingTopCapsule: some View {
         let resolvedLocation = store.payload?.conditions?.location?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let placeTitle = !resolvedLocation.isEmpty ? resolvedLocation : (store.place.isEmpty ? "No place" : store.place)
+        let placeTitle = !resolvedLocation.isEmpty ? resolvedLocation : (store.place.isEmpty ? (store.isLocating ? "Locating…" : "No place") : store.place)
         let station = store.payload?.conditions?.station
         let isFav = store.isFavorite(store.place)
 
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Button {
                 store.tab = .config
                 syncPane()
             } label: {
                 HStack(spacing: 7) {
-                    Circle()
-                        .fill(store.surfaceError == nil ? WxGlassTheme.nominalGreen : WxGlassTheme.conditionRed)
-                        .frame(width: 7, height: 7)
-                        .shadow(
-                            color: (store.surfaceError == nil ? WxGlassTheme.nominalGreen : WxGlassTheme.conditionRed).opacity(0.85),
-                            radius: 3
-                        )
-
                     Text(placeTitle)
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(WxGlassTheme.textPrimary)
@@ -180,31 +199,37 @@ struct IOSRootView: View {
                 }
             }
 
+            FreshnessStatusPill(store: store)
+
             Button {
-                Task { await store.refreshSurface() }
+                Task { await store.refreshVisible() }
             } label: {
-                HStack(spacing: 5) {
-                    if store.isLoading {
+                HStack(spacing: 4) {
+                    if store.isAnyLoading {
                         ProgressView()
                             .controlSize(.mini)
                             .tint(WxGlassTheme.cyan)
                     } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 10.5, weight: .bold))
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(WxGlassTheme.cyan)
                     }
-                    Text(store.isLoading ? "Sync" : store.refreshedLabel)
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(WxGlassTheme.textSecondary)
-                        .lineLimit(1)
+                    if showsSplitDesk {
+                        Text("Refresh")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
+                    }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.white.opacity(0.06), in: Capsule())
+                .padding(.horizontal, showsSplitDesk ? 9 : 8)
+                .padding(.vertical, 5)
+                .background(WxGlassTheme.cyan.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.32), lineWidth: 0.8))
                 .fixedSize()
             }
             .buttonStyle(.plain)
             .disabled(store.isLoading)
+            .accessibilityLabel("Refresh")
+            .accessibilityIdentifier("toolbar.refresh")
         }
         .padding(.leading, 12)
         .padding(.trailing, 8)
@@ -313,29 +338,6 @@ struct IOSRootView: View {
 
     // MARK: - XCUITest Diagnostic Probes (Env-Gated Only)
 
-    private var powerProbe: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                probe("power.loopTicks", "\(store.loopTicks)")
-                probe("power.loopState", store.loopPlaying ? "playing" : "paused")
-                probe("power.frameCount", "\(store.radarPictures.count)")
-                probe("power.fetchCount", "\(store.refreshCount)")
-                probe("power.ticksAtPause", "\(store.ticksAtPause)")
-                probe("power.ticksWhilePaused", "\(store.ticksWhilePaused)")
-                probe("power.pauseCount", "\(store.pauseCount)")
-            }
-            .accessibilityElement(children: .contain)
-            Button("Advance 6 min") {
-                store.advanceTestClock()
-            }
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(WxGlassTheme.gold)
-            .accessibilityIdentifier("power.clock.advance")
-        }
-        .accessibilityElement(children: .contain)
-        .padding(.horizontal, 12)
-    }
-
     private var liveProbe: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
@@ -355,6 +357,79 @@ struct IOSRootView: View {
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(WxGlassTheme.gold)
             .buttonStyle(.plain)
+        }
+        .accessibilityElement(children: .contain)
+        .padding(.horizontal, 12)
+    }
+
+    private func probe(_ id: String, _ value: String) -> some View {
+        Text(value)
+            .font(.system(size: 9, weight: .medium, design: .monospaced))
+            .foregroundStyle(WxGlassTheme.textSecondary)
+            .accessibilityIdentifier(id)
+            .accessibilityLabel(value)
+    }
+}
+
+private struct FreshnessStatusPill: View {
+    @ObservedObject var store: IOSStore
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = store.showsPowerProbe ? store.currentTime() : context.date
+            let tone = store.freshnessTone(at: now)
+            let label = store.freshnessText(at: now)
+            let dotColor: Color = {
+                switch tone {
+                case .nominal: return WxGlassTheme.nominalGreen
+                case .stale: return WxGlassTheme.gold
+                case .error: return WxGlassTheme.conditionRed
+                }
+            }()
+
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 6.5, height: 6.5)
+                    .shadow(color: dotColor.opacity(0.85), radius: 3)
+
+                Text(label)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(tone == .error ? WxGlassTheme.conditionRed : (tone == .stale ? WxGlassTheme.gold : WxGlassTheme.textSecondary))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.06), in: Capsule())
+            .fixedSize()
+            .accessibilityIdentifier("toolbar.freshness")
+            .accessibilityLabel(label)
+        }
+    }
+}
+
+private struct PowerProbeView: View {
+    @ObservedObject var store: IOSStore
+    @ObservedObject var loop: IOSRadarLoopState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                probe("power.loopTicks", "\(loop.loopTicks)")
+                probe("power.loopState", loop.loopPlaying ? "playing" : "paused")
+                probe("power.frameCount", "\(loop.pictures.count)")
+                probe("power.fetchCount", "\(store.refreshCount)")
+                probe("power.ticksAtPause", "\(loop.ticksAtPause)")
+                probe("power.ticksWhilePaused", "\(loop.ticksWhilePaused)")
+                probe("power.pauseCount", "\(loop.pauseCount)")
+            }
+            .accessibilityElement(children: .contain)
+            Button("Advance 6 min") {
+                store.advanceTestClock()
+            }
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(WxGlassTheme.gold)
+            .accessibilityIdentifier("power.clock.advance")
         }
         .accessibilityElement(children: .contain)
         .padding(.horizontal, 12)

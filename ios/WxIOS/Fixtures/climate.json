@@ -1,0 +1,50 @@
+{
+  "location": "New Haven, IN",
+  "climate": {
+    "date": "2026-10-25T00:00:00Z",
+    "location": "New Haven, IN",
+    "station_id": "USW00014827",
+    "station_name": "Fort Wayne International Airport",
+    "latitude": 40.978,
+    "longitude": -85.195,
+    "elevation_ft": 797,
+    "elevation_m": 243,
+    "normals_period": "1991–2020",
+    "today_normals": {
+      "date": "2026-10-25T00:00:00Z",
+      "normal_high_f": 58.4,
+      "normal_high_c": 14.7,
+      "normal_low_f": 39.2,
+      "normal_low_c": 4.0,
+      "normal_mean_f": 48.8,
+      "normal_mean_c": 9.3,
+      "normal_precip_in": 0.09,
+      "normal_precip_mm": 2.3
+    },
+    "records": {
+      "record_high": { "value_f": 82, "value_c": 27.8, "years": [1963] },
+      "record_low": { "value_f": 21, "value_c": -6.1, "years": [1969] },
+      "record_precip": { "value_f": 0, "value_c": 0, "value_in": 1.65, "value_mm": 41.9, "years": [1990] },
+      "coldest_high": { "value_f": 36, "value_c": 2.2, "years": [1981] },
+      "warmest_low": { "value_f": 62, "value_c": 16.7, "years": [1971] },
+      "period_of_record": "1940–2025",
+      "total_years_sampled": 85
+    },
+    "departure": {
+      "observed_current_f": 72,
+      "observed_current_c": 22.2,
+      "departure_current_f": 13.6,
+      "departure_current_c": 7.5,
+      "summary": "Fixture +13.6°F Above Normal"
+    },
+    "monthly_normals": {
+      "month_name": "October",
+      "normal_avg_high_f": 63.1,
+      "normal_avg_high_c": 17.3,
+      "normal_avg_low_f": 42.3,
+      "normal_avg_low_c": 5.7,
+      "normal_total_precip_in": 2.86,
+      "normal_total_precip_mm": 72.6
+    }
+  }
+}

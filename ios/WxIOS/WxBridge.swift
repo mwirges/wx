@@ -21,6 +21,7 @@ enum WxBridgeError: LocalizedError {
 /// In-process call into WxCore. The argument is a JSON array of strings,
 /// for example ["forecast","New Haven, IN"]. The location stays one element.
 enum WxBridge {
+    private static let cacheLock = NSLock()
     private static var cacheDirPrepared = false
 
     /// Point the Go cache at FileManager Caches once before any WxRunJSON.
@@ -28,6 +29,8 @@ enum WxBridge {
     /// invisible to Go across the c-archive boundary, so this calls the
     /// exported WxSetCacheDir which runs os.Setenv on the Go side.
     static func prepareCacheDir() {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
         if cacheDirPrepared { return }
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
