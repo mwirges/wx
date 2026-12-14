@@ -2,13 +2,11 @@
 # Logs every invocation, then prints minimal JSON the Mac app will decode.
 # No network. WX_STUB_LOG is an absolute path set by the UI test.
 if [ -n "${WX_STUB_LOG:-}" ]; then
-  {
-    printf '%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    for arg in "$@"; do
-      printf ' %s' "$arg"
-    done
-    printf '\n'
-  } >> "$WX_STUB_LOG"
+  log_line="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  for arg in "$@"; do
+    log_line="$log_line $arg"
+  done
+  printf '%s\n' "$log_line" >> "$WX_STUB_LOG"
 fi
 
 subcmd=""
