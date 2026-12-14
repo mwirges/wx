@@ -46,8 +46,8 @@ Install the native macOS SwiftUI app via disk image:
 The desk uses the same radar icon as the Mac app. The package installs the `wx` command, the `wx-desk` window, a desktop entry, and the icon.
 
 ```bash
-make linux-deb    # → build/wx_1.1.4_amd64.deb
-sudo apt install ./build/wx_1.1.4_amd64.deb
+make linux-deb    # → build/wx_1.4.0_amd64.deb
+sudo apt install ./build/wx_1.4.0_amd64.deb
 ```
 
 ### CLI App
@@ -82,16 +82,21 @@ Global Options:
 
 Subcommands:
   nowcast, precip          Quantitative 15-minute precipitation nowcasting & sparkline
+  window, outdoors         Best 60–90 minute outdoor activity window planner & scoring
+  briefing, afd            NWS WFO Area Forecast Discussion (AFD) & Hazardous Weather Outlook
   climate, records         NOAA 30-year normals, daily anomalies, and all-time records
   sounding, cape           Upper-air sounding thermodynamics (CAPE, CIN, shear, Skew-T)
   tropics, nhc             Active tropical cyclones & hurricanes from National Hurricane Center
   spc, chase               Storm Prediction Center convective outlooks & mesoscale discussions
+  flood, river             NOAA NWPS river gauge stages, flood categories, and forecasts
+  marine, tides            NOAA CO-OPS tide predictions and NDBC buoy marine observations
   aqi, air                 Air Quality Index (AQI), PM2.5, ozone, and smoke plume telemetry
-  astro, ephem             Solar elevation arc, civil/nautical twilight horizons, lunar phases
+  astro, ephem             Solar elevation arc, twilight horizons, lunar phases & SWPC aurora
   outlook, synoptic        NWS Area Forecast Discussion (AFD) and CPC extended outlooks
   radar                    NEXRAD & MRMS Doppler reflectivity, animated loops, and GIF export
   monitor                  Full-screen live weather dashboard with auto-refresh
   locations                Manage named favorite aliases, per-location settings, and history
+  cache                    Inspect or clear the local ~/.cache/wx/ response cache
   config                   Manage default settings and configuration
 ```
 
@@ -312,6 +317,53 @@ wx outlook "Amarillo, TX"
 wx synoptic "Chicago, IL"
 ```
 
+### 9. WFO Forecast Briefing (`wx briefing` / `wx afd` / `wx hwo`)
+
+Structured NWS Weather Forecast Office Area Forecast Discussion (key messages, synopsis, short/long term, aviation) and Hazardous Weather Outlook (Day 1 and Days 2–7):
+
+```bash
+wx briefing "Fort Wayne, IN"
+wx briefing --afd "Amarillo, TX"
+wx briefing --hwo "Oklahoma City, OK"
+```
+
+### 10. Outdoor Activity Window Planner (`wx window` / `wx outdoors` / `wx run`)
+
+Ranks upcoming 60–90 minute outdoor windows across weather, precipitation, wind, AQI, UV, and daylight for `general`, `run`, `walk`, `golf`, or `bike` profiles:
+
+```bash
+wx window "Fort Wayne, IN"
+wx window --activity run --hours 24 "Chicago, IL"
+```
+
+### 11. River Flood Gauges (`wx flood` / `wx river`)
+
+NOAA National Water Prediction Service (NWPS) nearby stream gauges, observed stages, action/flood thresholds, and hydrograph forecasts:
+
+```bash
+wx flood "Fort Wayne, IN"
+wx flood --radius 100 --limit 10 "New Orleans, LA"
+```
+
+### 12. Marine Buoys & Tides (`wx marine` / `wx tides` / `wx buoy`)
+
+NOAA CO-OPS tide predictions and NDBC buoy wave height, period, water temperature, and coastal wind observations:
+
+```bash
+wx marine "Miami, FL"
+wx tides --radius 150 "Seattle, WA"
+```
+
+### 13. Cache Management (`wx cache`)
+
+Inspect cache entry count, expiration status, and disk usage, or purge cached responses:
+
+```bash
+wx cache status
+wx cache clear --expired
+wx cache clear
+```
+
 ---
 
 ## Monitor Dashboard
@@ -349,7 +401,7 @@ wx config set --location "Amarillo, TX"
 # Set default units and desktop notifications
 wx config set --units imperial --notifications true
 
-# Set menu bar HUD format (standard, compact, tactical, icon, conditions, ephemeris, minimal)
+# Set menu bar HUD format (compact, standard, tactical)
 wx config set --menu-bar-format tactical
 
 # View current configuration
@@ -434,14 +486,10 @@ wx config set --provider openmeteo
 
 A native SwiftUI application for macOS 14+ (`macos/`):
 
-- **Menu Bar HUD (`WX.HUD`)**: Sits cleanly in the macOS menu bar. Offers 7 customizable display formats:
-  - `standard`: Temperature + icon (`72°F 🌧`)
+- **Menu Bar HUD (`WX.HUD`)**: Sits cleanly in the macOS menu bar. Offers 3 customizable display formats:
   - `compact`: Temperature only (`72°F`)
-  - `tactical`: Station code + temperature + severe status (`KAMA 72°F ⚠️`)
-  - `conditions`: Temperature + sky description (`72°F Light Rain`)
-  - `ephemeris`: Temperature + solar elevation arc + moon phase (`72°F ☀️+24° 🌖`)
-  - `icon`: Icon glyph only (`🌧`)
-  - `minimal`: Clean status indicator
+  - `standard`: Temperature + condition icon (`72°F ☀️`)
+  - `tactical`: Station code + temperature + wind/hazard status (`[AMA] 72°F ↘12mph`)
 - **Command Console (`WX.DESK`)**: A tactical desktop operations center:
   - **8 Specialized Tabs**: `Tactical` (dual-pane telemetry & radar), `Surface` (expanded observations), `Radar` (edge-to-edge animated Doppler map), `CPC Outlooks` (extended probabilities), `Storm Chase` (SPC convective intelligence), `Climate` (30-year normals & anomalies), `Tropics` (NHC hurricane tracking), and `Grid` (multi-location telemetry grid).
   - **Live Doppler Radar Array**: Vector Apple Maps overlay with MRMS composite and NEXRAD single-station sweeps, animated frame scrubber, playback speed controls, and auto-refresh.

@@ -319,7 +319,24 @@ func (m *menuChip) Tapped(ev *fyne.PointEvent) {
 		box.Add(btn)
 	}
 	pop = widget.NewPopUp(box, c)
-	pop.ShowAtPosition(ev.AbsolutePosition)
+	pop.ShowAtPosition(clampPopupPos(ev.AbsolutePosition, pop.MinSize(), c.Size()))
+}
+
+func clampPopupPos(pos fyne.Position, popSize, canvasSize fyne.Size) fyne.Position {
+	const margin = float32(6)
+	if canvasSize.Width > 0 && pos.X+popSize.Width > canvasSize.Width-margin {
+		pos.X = canvasSize.Width - popSize.Width - margin
+	}
+	if canvasSize.Height > 0 && pos.Y+popSize.Height > canvasSize.Height-margin {
+		pos.Y = canvasSize.Height - popSize.Height - margin
+	}
+	if pos.X < margin {
+		pos.X = margin
+	}
+	if pos.Y < margin {
+		pos.Y = margin
+	}
+	return pos
 }
 
 func (m *menuChip) CreateRenderer() fyne.WidgetRenderer {

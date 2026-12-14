@@ -148,7 +148,8 @@ Section: utils
 Priority: optional
 Architecture: %s
 Maintainer: Matt Wirges <mwirges@gmail.com>
-Depends: libc6, libffi8, libgl1, libwayland-client0
+Depends: libc6, libffi8 | libffi7, libgl1, libwayland-client0, libx11-6, libxrandr2, libxcursor1, libxi6, libxinerama1, x11-xserver-utils
+Recommends: libnotify-bin
 Homepage: https://github.com/mwirges/wx
 Installed-Size: %d
 Description: weather desk and command line

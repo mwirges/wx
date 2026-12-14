@@ -158,7 +158,7 @@ func (m *motionState) apply(kind string, objs []fyne.CanvasObject) {
 			m.start = time.Now()
 		}
 		if m.anim == nil {
-			m.anim = fyne.NewAnimation(50*time.Millisecond, func(float32) { refreshAlertMotion() })
+			m.anim = fyne.NewAnimation(100*time.Millisecond, func(float32) { refreshAlertMotion() })
 			m.anim.RepeatCount = fyne.AnimationRepeatForever
 			m.anim.Curve = fyne.AnimationLinear
 		}
@@ -582,10 +582,39 @@ func newConditionBadge(band conditionBand) *conditionBadge {
 	return b
 }
 
+type badgeCacheKey struct {
+	w, h  int
+	band  conditionBand
+	phase int
+}
+
+var (
+	badgeCacheMu sync.Mutex
+	badgeCache   = map[badgeCacheKey]*image.NRGBA{}
+)
+
+func cachedConditionBadge(w, h int, band conditionBand, phase int) *image.NRGBA {
+	key := badgeCacheKey{w: w, h: h, band: band, phase: phase}
+	badgeCacheMu.Lock()
+	if img, ok := badgeCache[key]; ok {
+		badgeCacheMu.Unlock()
+		return img
+	}
+	badgeCacheMu.Unlock()
+	img := drawConditionBadge(w, h, band, phase)
+	badgeCacheMu.Lock()
+	if len(badgeCache) > 64 {
+		badgeCache = map[badgeCacheKey]*image.NRGBA{}
+	}
+	badgeCache[key] = img
+	badgeCacheMu.Unlock()
+	return img
+}
+
 func (b *conditionBadge) CreateRenderer() fyne.WidgetRenderer {
 	badge := b
 	raster := canvas.NewRaster(func(w, h int) image.Image {
-		return drawConditionBadge(w, h, badge.band, conditionPhase(alertElapsed(), badge.band))
+		return cachedConditionBadge(w, h, badge.band, conditionPhase(alertElapsed(), badge.band))
 	})
 	raster.ScaleMode = canvas.ImageScalePixels
 	return &conditionRenderer{badge: b, raster: raster}

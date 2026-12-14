@@ -143,9 +143,13 @@ type Tray struct {
 	revision  uint32
 	menu      *Node
 	byID      map[int32]*Node
+	pipKind   string
 	pixmapW   int
 	pixmapH   int
 	pixmap    []byte
+	overlayW  int
+	overlayH  int
+	overlay   []byte
 }
 
 // New builds a tray. snap and onAction may be nil until set.
@@ -212,11 +216,15 @@ func (t *Tray) rebuild() {
 	snap := t.snapshot()
 	menu := NumberMenu(present.TrayMenu(snap.Location, present.DisplayTemp(snap.Payload, snap.Units), snap.Favorites, snap.Format, snap.Cards))
 	text := present.PixmapText(snap.Payload, snap.Units, snap.Format, snap.Error)
-	w, h, blob := pixmap.RenderStatus(text, present.PipKind(snap.Payload))
+	pipKind := present.PipKind(snap.Payload)
+	w, h, blob := pixmap.RenderStatus(text, pipKind)
+	ow, oh, oblob := pixmap.RenderPip(pipKind)
 	t.mu.Lock()
 	t.menu = menu
 	t.byID = Flatten(menu)
+	t.pipKind = pipKind
 	t.pixmapW, t.pixmapH, t.pixmap = w, h, blob
+	t.overlayW, t.overlayH, t.overlay = ow, oh, oblob
 	t.revision++
 	t.mu.Unlock()
 }
@@ -305,6 +313,7 @@ func (t *Tray) emitSignals() {
 	t.mu.Lock()
 	conn := t.conn
 	rev := t.revision
+	status := t.statusLocked()
 	t.mu.Unlock()
 	if conn == nil {
 		return
@@ -312,7 +321,15 @@ func (t *Tray) emitSignals() {
 	_ = conn.Emit(itemPath, itemIface+".NewIcon")
 	_ = conn.Emit(itemPath, itemIface+".NewTitle")
 	_ = conn.Emit(itemPath, itemIface+".NewToolTip")
+	_ = conn.Emit(itemPath, itemIface+".NewStatus", status)
 	_ = conn.Emit(menuPath, menuIface+".LayoutUpdated", rev, int32(0))
+}
+
+func (t *Tray) statusLocked() string {
+	if t.pipKind == "warning" {
+		return "NeedsAttention"
+	}
+	return "Active"
 }
 
 func (t *Tray) activate() {
@@ -338,6 +355,38 @@ func (t *Tray) pix() []Pixmap {
 		return []Pixmap{}
 	}
 	return []Pixmap{{Width: int32(t.pixmapW), Height: int32(t.pixmapH), Bytes: append([]byte(nil), t.pixmap...)}}
+}
+
+func (t *Tray) overlayPix() []Pixmap {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.overlay) == 0 {
+		return []Pixmap{}
+	}
+	return []Pixmap{{Width: int32(t.overlayW), Height: int32(t.overlayH), Bytes: append([]byte(nil), t.overlay...)}}
+}
+
+func (t *Tray) hazardIcons() (status, overlayName, attentionName string, overlayPix, attentionPix []Pixmap) {
+	t.mu.Lock()
+	pip := t.pipKind
+	t.mu.Unlock()
+	status = "Active"
+	overlayPix = []Pixmap{}
+	attentionPix = []Pixmap{}
+	switch pip {
+	case "warning":
+		status = "NeedsAttention"
+		overlayName = "emblem-important"
+		attentionName = "dialog-warning"
+		overlayPix = t.overlayPix()
+		attentionPix = t.pix()
+	case "watch":
+		overlayName = "weather-severe-alert"
+		attentionName = "dialog-warning"
+		overlayPix = t.overlayPix()
+		attentionPix = t.pix()
+	}
+	return status, overlayName, attentionName, overlayPix, attentionPix
 }
 
 type sni struct{ tray *Tray }
@@ -392,6 +441,7 @@ func (t *Tray) property(iface, name string) (dbus.Variant, bool) {
 		return dbus.Variant{}, false
 	}
 	label, icon, _ := t.labelIcon()
+	status, overlayName, attentionName, overlayPix, attentionPix := t.hazardIcons()
 	switch name {
 	case "Category":
 		return dbus.MakeVariant("ApplicationStatus"), true
@@ -400,17 +450,19 @@ func (t *Tray) property(iface, name string) (dbus.Variant, bool) {
 	case "Title":
 		return dbus.MakeVariant(label), true
 	case "Status":
-		return dbus.MakeVariant("Active"), true
+		return dbus.MakeVariant(status), true
 	case "IconName":
 		return dbus.MakeVariant(icon), true
 	case "IconPixmap":
 		return dbus.MakeVariant(t.pix()), true
 	case "OverlayIconName":
-		return dbus.MakeVariant(""), true
+		return dbus.MakeVariant(overlayName), true
 	case "OverlayIconPixmap":
-		return dbus.MakeVariant([]Pixmap{}), true
+		return dbus.MakeVariant(overlayPix), true
 	case "AttentionIconName":
-		return dbus.MakeVariant(""), true
+		return dbus.MakeVariant(attentionName), true
+	case "AttentionIconPixmap":
+		return dbus.MakeVariant(attentionPix), true
 	case "ToolTip":
 		tipIcon := icon
 		if tipIcon == "" {
@@ -435,8 +487,8 @@ func (t *Tray) allProperties(iface string) map[string]dbus.Variant {
 	if iface == itemIface {
 		names = []string{
 			"Category", "Id", "Title", "Status", "IconName", "IconPixmap",
-			"OverlayIconName", "OverlayIconPixmap", "AttentionIconName", "ToolTip",
-			"Menu", "ItemIsMenu", "XAyatanaLabel", "XAyatanaLabelGuide",
+			"OverlayIconName", "OverlayIconPixmap", "AttentionIconName", "AttentionIconPixmap",
+			"ToolTip", "Menu", "ItemIsMenu", "XAyatanaLabel", "XAyatanaLabelGuide",
 		}
 	}
 	out := map[string]dbus.Variant{}
@@ -478,10 +530,44 @@ func (m *menuObj) GetGroupProperties(ids []int32, names []string) ([]struct {
 	ID    int32
 	Props map[string]dbus.Variant
 }, *dbus.Error) {
-	return []struct {
+	type groupRow struct {
 		ID    int32
 		Props map[string]dbus.Variant
-	}{}, nil
+	}
+	want := make(map[string]bool, len(names))
+	for _, n := range names {
+		want[n] = true
+	}
+	m.tray.mu.Lock()
+	defer m.tray.mu.Unlock()
+	out := make([]groupRow, 0, len(ids))
+	for _, id := range ids {
+		node := m.tray.byID[id]
+		if node == nil {
+			continue
+		}
+		props := map[string]dbus.Variant{}
+		for key, val := range node.Props {
+			if len(want) > 0 && !want[key] {
+				continue
+			}
+			if val == nil {
+				continue
+			}
+			props[key] = propVariant(val)
+		}
+		out = append(out, groupRow{ID: id, Props: props})
+	}
+	// Convert to exact anonymous struct slice expected by godbus signature.
+	res := make([]struct {
+		ID    int32
+		Props map[string]dbus.Variant
+	}, len(out))
+	for i, row := range out {
+		res[i].ID = row.ID
+		res[i].Props = row.Props
+	}
+	return res, nil
 }
 
 func (m *menuObj) GetProperty(id int32, name string) (dbus.Variant, *dbus.Error) {
@@ -518,6 +604,7 @@ func itemIntro() introspect.Interface {
 			{Name: "OverlayIconName", Type: "s", Access: "read"},
 			{Name: "OverlayIconPixmap", Type: "a(iiay)", Access: "read"},
 			{Name: "AttentionIconName", Type: "s", Access: "read"},
+			{Name: "AttentionIconPixmap", Type: "a(iiay)", Access: "read"},
 			{Name: "ToolTip", Type: "(sa(iiay)ss)", Access: "read"},
 			{Name: "Menu", Type: "o", Access: "read"},
 			{Name: "ItemIsMenu", Type: "b", Access: "read"},

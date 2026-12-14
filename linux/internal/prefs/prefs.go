@@ -135,6 +135,21 @@ func (p *Prefs) SetLocationAndUnits(location, units string) error {
 	return err
 }
 
+// NotificationsEnabled reports whether desktop alert notifications are enabled.
+func (p *Prefs) NotificationsEnabled() bool {
+	cfg := p.Load()
+	enabled, ok := cfg["notifications"].(bool)
+	return ok && enabled
+}
+
+// SetNotifications stores the desktop alert notifications preference.
+func (p *Prefs) SetNotifications(enabled bool) error {
+	_, err := Update(p.Path, func(cfg map[string]any) {
+		cfg["notifications"] = enabled
+	})
+	return err
+}
+
 // AddRecent puts location at the front and keeps ten.
 func (p *Prefs) AddRecent(location string) error {
 	clean := strings.TrimSpace(location)

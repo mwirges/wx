@@ -39,7 +39,7 @@ func (Cancelled) Error() string { return "cancelled" }
 // WxCLI runs one wx binary. Weather stays in that process.
 type WxCLI struct {
 	binary string
-	procs  map[*exec.Cmd]struct{}
+	procs  map[*exec.Cmd]chan struct{}
 	epoch  int
 	mu     sync.Mutex
 }
@@ -51,7 +51,7 @@ func New(binary string) *WxCLI {
 	if binary == "" {
 		binary = LocateBinary("")
 	}
-	return &WxCLI{binary: binary, procs: map[*exec.Cmd]struct{}{}}
+	return &WxCLI{binary: binary, procs: map[*exec.Cmd]chan struct{}{}}
 }
 
 func (c *WxCLI) lock()   { c.mu.Lock() }
@@ -65,15 +65,19 @@ func (c *WxCLI) Binary() string { return c.binary }
 
 // CancelRadar stops every tracked radar subprocess.
 func (c *WxCLI) CancelRadar() {
+	type trackedProc struct {
+		cmd  *exec.Cmd
+		done chan struct{}
+	}
 	c.lock()
 	c.epoch++
-	procs := make([]*exec.Cmd, 0, len(c.procs))
-	for proc := range c.procs {
-		procs = append(procs, proc)
+	procs := make([]trackedProc, 0, len(c.procs))
+	for proc, done := range c.procs {
+		procs = append(procs, trackedProc{cmd: proc, done: done})
 	}
 	c.unlock()
 	for _, proc := range procs {
-		killGroup(proc)
+		killGroup(proc.cmd, proc.done)
 	}
 }
 
@@ -166,6 +170,21 @@ func (c *WxCLI) FetchNowcast(location, units string) (map[string]any, error) {
 	return c.extra(NowcastArgs(location, units))
 }
 
+// FetchBriefing runs wx briefing --json.
+func (c *WxCLI) FetchBriefing(location string) (map[string]any, error) {
+	return c.extra(BriefingArgs(location))
+}
+
+// FetchSounding runs wx sounding --json.
+func (c *WxCLI) FetchSounding(location, units, station string) (map[string]any, error) {
+	return c.extra(SoundingArgs(location, units, station))
+}
+
+// FetchWindow runs wx window --json.
+func (c *WxCLI) FetchWindow(location, units, activity string) (map[string]any, error) {
+	return c.extra(WindowArgs(location, units, activity))
+}
+
 func (c *WxCLI) extra(args []string) (map[string]any, error) {
 	out, errText, code, err := c.run(args, extraTimeout, false, nil)
 	if err != nil {
@@ -186,15 +205,20 @@ func (c *WxCLI) run(args []string, timeout time.Duration, tracked bool, epoch *i
 	if err := cmd.Start(); err != nil {
 		return nil, "", 1, CLIError{err.Error()}
 	}
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
 	if tracked {
 		c.lock()
 		if epoch != nil && c.epoch != *epoch {
 			c.unlock()
-			killGroup(cmd)
-			waitCmd(cmd)
+			killGroup(cmd, done)
+			waitDone(done)
 			return nil, "", -1, Cancelled{}
 		}
-		c.procs[cmd] = struct{}{}
+		c.procs[cmd] = done
 		c.unlock()
 		defer func() {
 			c.lock()
@@ -202,15 +226,10 @@ func (c *WxCLI) run(args []string, timeout time.Duration, tracked bool, epoch *i
 			c.unlock()
 		}()
 	}
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
 	select {
 	case <-done:
 	case <-time.After(timeout):
-		killGroup(cmd)
+		killGroup(cmd, done)
 		<-done
 		return nil, "", 1, CLIError{fmt.Sprintf("wx timed out after %ds.", int(timeout.Seconds()))}
 	}
@@ -232,26 +251,39 @@ func (c *WxCLI) run(args []string, timeout time.Duration, tracked bool, epoch *i
 	return stdout.Bytes(), stderr.String(), exit, nil
 }
 
-func waitCmd(cmd *exec.Cmd) {
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
+func waitDone(done <-chan struct{}) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 	}
 }
 
-func killGroup(cmd *exec.Cmd) {
+func killGroup(cmd *exec.Cmd, done <-chan struct{}) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
 	pid := cmd.Process.Pid
+	if pid <= 0 {
+		return
+	}
+	if done != nil {
+		select {
+		case <-done:
+			return
+		default:
+		}
+	}
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
 	go func() {
-		time.Sleep(600 * time.Millisecond)
+		if done != nil {
+			select {
+			case <-done:
+				return
+			case <-time.After(600 * time.Millisecond):
+			}
+		} else {
+			time.Sleep(600 * time.Millisecond)
+		}
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}()
 }
@@ -320,7 +352,7 @@ func LocateBinary(explicit string) string {
 			home+"/.local/bin/wx",
 		)
 	}
-	candidates = append(candidates, "/usr/local/bin/wx", "/usr/bin/wx")
+	candidates = append(candidates, "/opt/homebrew/bin/wx", "/usr/local/bin/wx", "/usr/bin/wx")
 	seen := map[string]bool{}
 	for _, candidate := range candidates {
 		if candidate == "" || seen[candidate] {
@@ -472,6 +504,45 @@ func TropicsArgs(location, units, storm string) []string {
 // NowcastArgs is wx nowcast --json.
 func NowcastArgs(location, units string) []string {
 	args := []string{"nowcast", "--json"}
+	if strings.TrimSpace(location) != "" {
+		args = append(args, "--location", strings.TrimSpace(location))
+	}
+	if units != "" {
+		args = append(args, "--units", units)
+	}
+	return args
+}
+
+// BriefingArgs is wx briefing --json.
+func BriefingArgs(location string) []string {
+	args := []string{"briefing", "--json"}
+	if strings.TrimSpace(location) != "" {
+		args = append(args, "--location", strings.TrimSpace(location))
+	}
+	return args
+}
+
+// SoundingArgs is wx sounding --json.
+func SoundingArgs(location, units, station string) []string {
+	args := []string{"sounding", "--json"}
+	if strings.TrimSpace(station) != "" {
+		args = append(args, "--station", strings.TrimSpace(station))
+	}
+	if strings.TrimSpace(location) != "" {
+		args = append(args, "--location", strings.TrimSpace(location))
+	}
+	if units != "" {
+		args = append(args, "--units", units)
+	}
+	return args
+}
+
+// WindowArgs is wx window --json.
+func WindowArgs(location, units, activity string) []string {
+	args := []string{"window", "--json"}
+	if strings.TrimSpace(activity) != "" {
+		args = append(args, "--activity", strings.TrimSpace(activity))
+	}
 	if strings.TrimSpace(location) != "" {
 		args = append(args, "--location", strings.TrimSpace(location))
 	}

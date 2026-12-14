@@ -2,12 +2,15 @@ package ui
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"math"
+	"os"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -16,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/mwirges/wx/linux/internal/present"
 	"github.com/mwirges/wx/linux/internal/store"
 )
 
@@ -53,20 +57,22 @@ var radarRadii = []radarRadius{
 // RadarPanel shows the PNG the CLI already produced.
 // Save PNG and Save GIF call wx radar --save and wx radar --save-gif.
 type RadarPanel struct {
-	Root    fyne.CanvasObject
-	Product *widget.Select
-	Radius  *widget.Select
-	Loop    *widget.Button
-	Frame   *widget.Label
-	Picture *canvas.Image
-	Note    *widget.Label
-	store   *store.Store
-	window  fyne.Window
-	guard   bool
+	Root      fyne.CanvasObject
+	Product   *widget.Select
+	Radius    *widget.Select
+	Loop      *widget.Button
+	Frame     *widget.Label
+	Timestamp *widget.Label
+	Picture   *canvas.Image
+	Note      *widget.Label
+	store     *store.Store
+	window    fyne.Window
+	guard     bool
 
 	productChip *menuChip
 	radiusChip  *menuChip
 	loopChip    *actionChip
+	liveChip    *actionChip
 }
 
 // NewRadarPanel builds the radar controls and picture.
@@ -82,6 +88,7 @@ func NewRadarPanel(st *store.Store, win fyne.Window) *RadarPanel {
 	p.productChip = newMenuChip("PRODUCT:", p.Product, strings.ToUpper)
 	p.radiusChip = newMenuChip("SCALE:", p.Radius, scaleWord)
 	p.loopChip = newActionChip("LOOP", func() { st.ToggleLoop() })
+	p.liveChip = newActionChip("LIVE", func() { st.JumpToLive() })
 	prev := newActionChip("<", func() { st.StepFrame(-1) })
 	next := newActionChip(">", func() { st.StepFrame(1) })
 	pngBtn := newActionChip("PNG", func() { p.choose("wx-radar.png", p.SavePNG) })
@@ -89,6 +96,10 @@ func NewRadarPanel(st *store.Store, win fyne.Window) *RadarPanel {
 	p.Frame = widget.NewLabel("RADAR")
 	p.Frame.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
 	p.Frame.SizeName = theme.SizeNameCaptionText
+	p.Timestamp = widget.NewLabel("")
+	p.Timestamp.TextStyle = fyne.TextStyle{Monospace: true}
+	p.Timestamp.SizeName = theme.SizeNameCaptionText
+	p.Timestamp.Importance = widget.LowImportance
 	p.Picture = canvas.NewImageFromImage(image.NewNRGBA(image.Rect(0, 0, 1, 1)))
 	p.Picture.FillMode = canvas.ImageFillContain
 	p.Picture.ScaleMode = canvas.ImageScaleSmooth
@@ -97,20 +108,43 @@ func NewRadarPanel(st *store.Store, win fyne.Window) *RadarPanel {
 	p.Note.Wrapping = fyne.TextWrapWord
 	// The selects stay off the row so tests can still drive SetSelectedIndex.
 	// The picture is the center and fills the pane between the two chip rows.
-	menus := container.NewHBox(p.productChip, p.radiusChip)
-	transport := container.NewHBox(prev, p.loopChip, next, pngBtn, gifBtn, p.Frame)
-	body := container.NewBorder(menus, container.NewVBox(transport, p.Note), nil, nil, p.Picture)
+	menus := container.NewBorder(nil, nil, container.NewHBox(p.productChip, p.radiusChip), container.NewCenter(dbzLegend()), layoutSpacer())
+	transport := container.NewHBox(prev, p.loopChip, next, p.liveChip, pngBtn, gifBtn, p.Frame, p.Timestamp)
+	bottom := container.NewVBox(transport, p.Note)
+	body := container.NewBorder(menus, bottom, nil, nil, p.Picture)
 	p.Root = newSection("wx.radar", consoleCard("Doppler Radar Array", "NOAA.MRMS", "kicker", colCyan, body))
 	return p
 }
 
-// Refresh paints the current CLI frame.
-func (p *RadarPanel) Refresh(st *store.Store) {
-	p.guard = true
-	defer func() { p.guard = false }()
-	if idx := productIndex(st.RadarProduct); p.Product.SelectedIndex() != idx {
-		p.Product.SetSelectedIndex(idx)
+func dbzLegend() fyne.CanvasObject {
+	stops := []struct {
+		label string
+		col   color.NRGBA
+	}{
+		{"5", color.NRGBA{R: 0x04, G: 0xE9, B: 0xE7, A: 0xFF}},
+		{"20", color.NRGBA{R: 0x01, G: 0x9F, B: 0xF4, A: 0xFF}},
+		{"35", color.NRGBA{R: 0x00, G: 0xEE, B: 0x00, A: 0xFF}},
+		{"45", color.NRGBA{R: 0xFF, G: 0xD7, B: 0x00, A: 0xFF}},
+		{"55", color.NRGBA{R: 0xFF, G: 0x45, B: 0x00, A: 0xFF}},
+		{"65+", color.NRGBA{R: 0xFF, G: 0x00, B: 0xFF, A: 0xFF}},
 	}
+	row := container.NewHBox()
+	for _, s := range stops {
+		swatch := canvas.NewRectangle(s.col)
+		swatch.CornerRadius = 2
+		swatch.SetMinSize(fyne.NewSize(10, 6))
+		row.Add(container.NewCenter(swatch))
+		lbl := canvas.NewText(s.label, colMuted)
+		lbl.TextSize = 8.5
+		lbl.TextStyle = fyne.TextStyle{Monospace: true}
+		row.Add(lbl)
+	}
+	row.Add(tight("dBZ", "tag"))
+	return row
+}
+
+// SyncLoop updates only the loop toggle label.
+func (p *RadarPanel) SyncLoop(st *store.Store) {
 	if st.LoopPlaying {
 		p.Loop.SetText("Pause")
 		p.loopChip.SetText("PAUSE")
@@ -118,6 +152,46 @@ func (p *RadarPanel) Refresh(st *store.Store) {
 		p.Loop.SetText("Loop")
 		p.loopChip.SetText("LOOP")
 	}
+}
+
+// UpdateFrame updates only the frame label, timestamp, and pre-decoded image
+// without touching menus, layout, or decoding PNGs when Image is cached.
+func (p *RadarPanel) UpdateFrame(st *store.Store) {
+	p.SyncLoop(st)
+	frame := st.CurrentFrame()
+	if frame == nil {
+		p.Frame.SetText("NO FRAME")
+		p.Timestamp.SetText("")
+		if p.Picture.Image != nil {
+			p.Picture.Image = nil
+			p.Picture.Refresh()
+		}
+		return
+	}
+	label := frame.Label
+	if label == "" {
+		label = "LIVE"
+	}
+	p.Frame.SetText(label)
+	p.Timestamp.SetText(formatRadarTimestamp(frame.ValidTime, time.Now()))
+	if frame.Image != nil {
+		p.Picture.File = ""
+		p.Picture.Resource = nil
+		p.Picture.Image = frame.Image
+		p.Picture.Refresh()
+		return
+	}
+	p.showPNG(frame.PNG)
+}
+
+// Refresh paints the current CLI frame and radar controls.
+func (p *RadarPanel) Refresh(st *store.Store) {
+	p.guard = true
+	defer func() { p.guard = false }()
+	if idx := productIndex(st.RadarProduct); p.Product.SelectedIndex() != idx {
+		p.Product.SetSelectedIndex(idx)
+	}
+	p.SyncLoop(st)
 	if idx := radiusIndex(st.RadarRadius); p.Radius.SelectedIndex() != idx {
 		p.Radius.SetSelectedIndex(idx)
 	}
@@ -131,21 +205,13 @@ func (p *RadarPanel) Refresh(st *store.Store) {
 	default:
 		p.Note.SetText("")
 	}
-	frame := st.CurrentFrame()
-	if frame == nil {
-		p.Frame.SetText("NO FRAME")
-		return
-	}
-	label := frame.Label
-	if label == "" {
-		label = "LIVE"
-	}
-	p.Frame.SetText(label)
-	p.showPNG(frame.PNG)
+	p.UpdateFrame(st)
 }
 
 func (p *RadarPanel) showPNG(blob []byte) {
 	if len(blob) == 0 {
+		p.Picture.Image = nil
+		p.Picture.Refresh()
 		return
 	}
 	if !bytes.HasPrefix(blob, pngMagic) {
@@ -179,30 +245,34 @@ func matteRadar(src image.Image) *image.NRGBA {
 
 var radarField = color.NRGBA{R: 0x06, G: 0x0A, B: 0x14, A: 0xFF}
 
-// SavePNG asks the CLI to write a PNG. The desk does not encode the image.
+// SavePNG asks the CLI to write a PNG asynchronously off the UI thread.
 func (p *RadarPanel) SavePNG(path string) {
-	note, err := p.store.ExportPNG(path)
-	if err != nil {
-		p.Note.SetText(err.Error())
-		return
-	}
-	if note == "" {
-		note = "wx radar --save " + path
-	}
-	p.Note.SetText(note)
+	p.Note.SetText("Exporting PNG…")
+	p.store.ExportPNGAsync(path, func(note string, err error) {
+		if err != nil {
+			p.Note.SetText(err.Error())
+			return
+		}
+		if note == "" {
+			note = "wx radar --save " + path
+		}
+		p.Note.SetText(note)
+	})
 }
 
-// SaveGIF asks the CLI to write a GIF. The desk does not composite frames.
+// SaveGIF asks the CLI to write a GIF asynchronously off the UI thread.
 func (p *RadarPanel) SaveGIF(path string) {
-	note, err := p.store.ExportGIF(path)
-	if err != nil {
-		p.Note.SetText(err.Error())
-		return
-	}
-	if note == "" {
-		note = "wx radar --save-gif " + path
-	}
-	p.Note.SetText(note)
+	p.Note.SetText("Exporting GIF…")
+	p.store.ExportGIFAsync(path, func(note string, err error) {
+		if err != nil {
+			p.Note.SetText(err.Error())
+			return
+		}
+		if note == "" {
+			note = "wx radar --save-gif " + path
+		}
+		p.Note.SetText(note)
+	})
 }
 
 func (p *RadarPanel) choose(name string, save func(string)) {
@@ -215,7 +285,12 @@ func (p *RadarPanel) choose(name string, save func(string)) {
 		}
 		path := uc.URI().Path()
 		_ = uc.Close()
+		// Fyne creates a 0-byte placeholder when opening the save URI; remove
+		// it so an empty file is never left behind before wx radar --save runs.
 		if path != "" {
+			if info, statErr := os.Stat(path); statErr == nil && info.Size() == 0 {
+				_ = os.Remove(path)
+			}
 			save(path)
 		}
 	}, p.window)
@@ -232,13 +307,7 @@ func (p *RadarPanel) onProduct(label string) {
 		return
 	}
 	product := radarProducts[idx].ID
-	if product == p.store.RadarProduct {
-		return
-	}
-	p.store.RadarProduct = product
-	if p.store.DeskOpen {
-		p.store.RefreshRadar()
-	}
+	p.store.SetRadarProduct(product)
 }
 
 func (p *RadarPanel) onRadius(label string) {
@@ -250,13 +319,20 @@ func (p *RadarPanel) onRadius(label string) {
 		return
 	}
 	radius := radarRadii[idx].KM
-	if radius == p.store.RadarRadius {
-		return
+	p.store.SetRadarRadius(radius)
+}
+
+func formatRadarTimestamp(validTime string, now time.Time) string {
+	t, ok := present.ParseISO(validTime)
+	if !ok {
+		return strings.TrimSpace(validTime)
 	}
-	p.store.RadarRadius = radius
-	if p.store.DeskOpen {
-		p.store.RefreshRadar()
+	local := t.In(time.Local).Format("3:04 PM")
+	age := store.FormatRelativeAge(t, now)
+	if age == "—" {
+		return local
 	}
+	return fmt.Sprintf("%s (%s)", local, age)
 }
 
 // scaleWord is the Mac coverage name. The select keeps the longer option.

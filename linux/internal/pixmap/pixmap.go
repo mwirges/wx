@@ -75,6 +75,18 @@ func RenderStatus(text, pip string) (int, int, []byte) {
 	return width, height, argb(img)
 }
 
+// RenderPip returns a 16x16 steady hazard dot overlay pixmap for StatusNotifierItem.
+func RenderPip(pip string) (int, int, []byte) {
+	if pip == "" {
+		return 0, 0, nil
+	}
+	const size = 16
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	fillCircle(img, 8, 8, 6.5, color.NRGBA{R: 0x05, G: 0x0A, B: 0x16, A: 0xFF})
+	fillCircle(img, 8, 8, 5.2, pipColor(pip))
+	return size, size, argb(img)
+}
+
 func pipColor(pip string) color.NRGBA {
 	switch pip {
 	case "warning":

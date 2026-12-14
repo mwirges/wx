@@ -31,6 +31,8 @@ func walk(o fyne.CanvasObject, fn func(fyne.CanvasObject)) {
 		walk(w.split, fn)
 	case *chipSlot:
 		walk(w.body, fn)
+	case *minClamp:
+		walk(w.content, fn)
 	}
 }
 
