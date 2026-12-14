@@ -20,14 +20,18 @@ var testDispatch func(ctx context.Context, argv []string) (string, error)
 // allowed mobile commands. forecast and alerts are root flags; the rest are
 // subcommands. Anything else is rejected before the CLI runs.
 var allowedCommands = map[string]struct{}{
-	"hourly":  {},
-	"nowcast": {},
-	"radar":   {},
-	"spc":     {},
-	"climate": {},
-	"tropics": {},
-	"aqi":     {},
-	"astro":   {},
+	"hourly":   {},
+	"nowcast":  {},
+	"radar":    {},
+	"spc":      {},
+	"climate":  {},
+	"tropics":  {},
+	"aqi":      {},
+	"astro":    {},
+	"briefing": {},
+	"window":   {},
+	"flood":    {},
+	"marine":   {},
 }
 
 // RunJSON runs one allow-listed command and always returns JSON.

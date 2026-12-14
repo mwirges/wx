@@ -8,7 +8,6 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/climate"
 	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
@@ -43,6 +42,10 @@ func climateCommand() *cli.Command {
 				Aliases: []string{"j"},
 				Usage:   "force JSON output",
 			},
+			&cli.BoolFlag{
+				Name:  "no-cache",
+				Usage: "bypass the local cache",
+			},
 		},
 		Action: runClimate,
 	}
@@ -58,6 +61,7 @@ func runClimate(c *cli.Context) error {
 	}
 
 	forceJSON := c.Bool("json")
+	noCache := c.Bool("no-cache")
 
 	var locParts []string
 	args := c.Args().Slice()
@@ -73,6 +77,8 @@ func runClimate(c *cli.Context) error {
 			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
 		case arg == "--json" || arg == "-j":
 			forceJSON = true
+		case arg == "--no-cache":
+			noCache = true
 		case arg == "--date" || arg == "-d":
 			if i+1 < len(args) {
 				i++
@@ -86,10 +92,7 @@ func runClimate(c *cli.Context) error {
 		}
 	}
 
-	ch, err := cache.New()
-	if err != nil {
-		ch = cache.NewNoOp()
-	}
+	ch := initCache(noCache)
 
 	locInput := c.String("location")
 	if locInput == "" && len(locParts) > 0 {

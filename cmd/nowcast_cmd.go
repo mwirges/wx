@@ -8,7 +8,6 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
@@ -37,6 +36,10 @@ func nowcastCommand() *cli.Command {
 				Aliases: []string{"j"},
 				Usage:   "force JSON output",
 			},
+			&cli.BoolFlag{
+				Name:  "no-cache",
+				Usage: "bypass the local cache",
+			},
 		},
 		Action: runNowcast,
 	}
@@ -52,6 +55,7 @@ func runNowcast(c *cli.Context) error {
 	}
 
 	forceJSON := c.Bool("json")
+	noCache := c.Bool("no-cache")
 
 	var locParts []string
 	args := c.Args().Slice()
@@ -67,6 +71,8 @@ func runNowcast(c *cli.Context) error {
 			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
 		case arg == "--json" || arg == "-j":
 			forceJSON = true
+		case arg == "--no-cache":
+			noCache = true
 		case strings.HasPrefix(arg, "--units=") || arg == "--units" || arg == "-u":
 			// Handled by c.String("units")
 		case !strings.HasPrefix(arg, "-"):
@@ -74,10 +80,7 @@ func runNowcast(c *cli.Context) error {
 		}
 	}
 
-	ch, err := cache.New()
-	if err != nil {
-		ch = cache.NewNoOp()
-	}
+	ch := initCache(noCache)
 
 	locInput := c.String("location")
 	if locInput == "" && len(locParts) > 0 {

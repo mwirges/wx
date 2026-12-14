@@ -9,6 +9,8 @@ type Forecast struct {
 	// Hourly is set only when --forecast and --hourly are both set.
 	// --hourly alone keeps using Periods and leaves this nil.
 	Hourly []Period
+	// OutdoorWindow summarizes the highest-scoring upcoming 60-90m outdoor window.
+	OutdoorWindow *OutdoorWindow
 }
 
 // Period represents one forecast period (e.g. "Tonight", "Monday", "Monday Night").

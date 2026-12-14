@@ -2,15 +2,19 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/urfave/cli/v2"
 
+	"github.com/mwirges/wx/internal/briefing"
 	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/cpc"
 	"github.com/mwirges/wx/internal/location"
+	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
 	"github.com/mwirges/wx/internal/spc"
 )
@@ -42,6 +46,10 @@ func outlookCommand() *cli.Command {
 				Name:    "all",
 				Aliases: []string{"a"},
 				Usage:   "render both CPC long-range outlooks and SPC severe convective outlooks",
+			},
+			&cli.BoolFlag{
+				Name:  "afd",
+				Usage: "include local NWS WFO Area Forecast Discussion (AFD) & Hazardous Weather Outlook (HWO)",
 			},
 			&cli.BoolFlag{
 				Name:    "json",
@@ -88,19 +96,123 @@ func spcCommand() *cli.Command {
 }
 
 func outlookAction(c *cli.Context) error {
-	if c.Bool("spc") && !c.Bool("all") {
+	wantAll := c.Bool("all")
+	wantSPC := c.Bool("spc")
+	wantCPC := c.Bool("cpc")
+	wantAFD := c.Bool("afd")
+
+	// Standalone --afd (without --all, --spc, or --cpc) runs the WFO briefing directly.
+	if wantAFD && !wantAll && !wantSPC && !wantCPC {
+		return runBriefing(c)
+	}
+
+	// Combined output (e.g. --all or multiple flags)
+	if wantAll || (wantAFD && (wantSPC || wantCPC)) || (wantSPC && wantCPC) {
+		return runCombinedOutlook(c, wantAll || wantSPC, wantAll || wantCPC, wantAFD)
+	}
+
+	if wantSPC {
 		return runSPC(c)
 	}
-	if c.Bool("all") {
-		if err := runSPC(c); err != nil {
+	return runCPC(c)
+}
+
+func runCombinedOutlook(c *cli.Context, includeSPC, includeCPC, includeAFD bool) error {
+	ctx, cancel := context.WithTimeout(commandContext(c), 25*time.Second)
+	defer cancel()
+
+	cfg, cfgLoaded := loadConfigSafe()
+	ch := initCache(c.Bool("no-cache"))
+
+	locInput := c.String("location")
+	if locInput == "" && c.Args().Present() {
+		locInput = c.Args().First()
+	}
+	if locInput == "" {
+		locInput = cfg.DefaultLocation
+	}
+
+	loc, err := location.Resolve(ctx, cfg.ResolveLocation(locInput), ch)
+	if err != nil {
+		return err
+	}
+	if loc.CountryCode != "US" {
+		return fmt.Errorf("NOAA outlooks are only available for US locations (detected: %s)", loc.CountryCode)
+	}
+	if cfgLoaded && loc.DisplayName != "" {
+		if cfg.AddRecent(loc.DisplayName) {
+			if cfgPath, pathErr := config.Path(); pathErr == nil {
+				_ = config.Save(cfgPath, cfg)
+			}
+		}
+	}
+
+	var (
+		spcPayload      *models.SPCPayload
+		cpcPayload      *models.CPCPayload
+		briefingPayload *models.BriefingPayload
+	)
+	if includeSPC {
+		spcPayload, err = spc.FetchSPCOutlooks(ctx, loc, ch)
+		if err != nil {
+			return fmt.Errorf("fetching SPC outlooks: %w", err)
+		}
+	}
+	if includeCPC {
+		cpcPayload, err = cpc.NewClient().FetchOutlooks(ctx, loc, ch)
+		if err != nil {
+			return fmt.Errorf("fetching CPC outlooks: %w", err)
+		}
+	}
+	if includeAFD {
+		briefingPayload, err = briefing.Fetch(ctx, loc.Lat, loc.Lon, loc.DisplayName, ch, briefing.Options{
+			IncludeAFD: true,
+			IncludeHWO: true,
+		})
+		if err != nil {
+			return fmt.Errorf("fetching WFO briefing: %w", err)
+		}
+	}
+
+	if c.Bool("json") {
+		combined := struct {
+			Location string                  `json:"location,omitempty"`
+			SPC      *models.SPCPayload      `json:"spc,omitempty"`
+			CPC      *models.CPCPayload      `json:"cpc,omitempty"`
+			Briefing *models.BriefingPayload `json:"briefing,omitempty"`
+		}{
+			Location: loc.DisplayName,
+			SPC:      spcPayload,
+			CPC:      cpcPayload,
+			Briefing: briefingPayload,
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(combined)
+	}
+
+	if spcPayload != nil {
+		if err := output.RenderSPC(spcPayload, output.SPCOptions{}); err != nil {
 			return err
 		}
-		if !c.Bool("json") {
+	}
+	if cpcPayload != nil {
+		if spcPayload != nil {
 			fmt.Println()
 		}
-		return runCPC(c)
+		if err := output.RenderCPC(cpcPayload, output.CPCOptions{}); err != nil {
+			return err
+		}
 	}
-	return runCPC(c)
+	if briefingPayload != nil {
+		if spcPayload != nil || cpcPayload != nil {
+			fmt.Println()
+		}
+		if err := output.RenderBriefing(briefingPayload, output.BriefingOptions{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func runCPC(c *cli.Context) error {

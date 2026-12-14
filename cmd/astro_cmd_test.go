@@ -29,7 +29,7 @@ func TestAstroCommand_Metadata(t *testing.T) {
 		}
 	}
 
-	for _, req := range []string{"location", "l", "date", "d", "json", "j"} {
+	for _, req := range []string{"location", "l", "date", "d", "json", "j", "no-cache"} {
 		if !flagNames[req] {
 			t.Errorf("missing expected flag %q", req)
 		}

@@ -33,10 +33,13 @@ type Astronomy struct {
 	CurrentPeriod     string   `json:"current_period,omitempty"` // "Day", "Golden Hour", "Civil Twilight", "Nautical Twilight", "Astronomical Twilight", "Night"
 
 	// Lunar ephemeris
-	MoonPhase           string   `json:"moon_phase,omitempty"`           // e.g. "Waxing Gibbous", "Full Moon"
-	MoonPhaseIcon       string   `json:"moon_phase_icon,omitempty"`      // Unicode emoji: 🌑, 🌒, 🌓, 🌔, 🌕, 🌖, 🌗, 🌘
+	MoonPhase           string   `json:"moon_phase,omitempty"`            // e.g. "Waxing Gibbous", "Full Moon"
+	MoonPhaseIcon       string   `json:"moon_phase_icon,omitempty"`       // Unicode emoji: 🌑, 🌒, 🌓, 🌔, 🌕, 🌖, 🌗, 🌘
 	MoonIlluminationPct *float64 `json:"moon_illumination_pct,omitempty"` // 0.0 - 100.0%
-	MoonAgeDays         *float64 `json:"moon_age_days,omitempty"`        // 0.0 - 29.53 days
+	MoonAgeDays         *float64 `json:"moon_age_days,omitempty"`         // 0.0 - 29.53 days
+
+	// Space weather / geomagnetic aurora telemetry (NOAA SWPC)
+	SpaceWeather *SpaceWeather `json:"space_weather,omitempty"`
 }
 
 // MoonIlluminationStr returns formatted illumination like "85%".
@@ -63,4 +66,3 @@ type AstroPayload struct {
 	CalculatedAt time.Time  `json:"calculated_at"`
 	Astronomy    *Astronomy `json:"astronomy"`
 }
-

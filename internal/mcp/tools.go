@@ -23,6 +23,7 @@ import (
 	"github.com/mwirges/wx/internal/provider"
 	_ "github.com/mwirges/wx/internal/provider/nws"
 	_ "github.com/mwirges/wx/internal/provider/openmeteo"
+	"github.com/mwirges/wx/internal/spacewx"
 )
 
 const (
@@ -301,6 +302,11 @@ func fetchDirect(ctx context.Context, kind string, loc location.Location, ch *ca
 		if err != nil {
 			return nil, fmt.Errorf("calculating astronomical ephemeris: %w", err)
 		}
+		swCtx, swCancel := context.WithTimeout(ctx, 3*time.Second)
+		if sw, swErr := spacewx.Fetch(swCtx, loc.Lat, nil, ch); swErr == nil && sw != nil {
+			astronomy.SpaceWeather = sw
+		}
+		swCancel()
 		return mustJSON(&models.AstroPayload{
 			Location:     loc.DisplayName,
 			Latitude:     loc.Lat,

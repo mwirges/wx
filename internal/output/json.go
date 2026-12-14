@@ -101,9 +101,10 @@ type jsonPeriod struct {
 }
 
 type jsonForecast struct {
-	GeneratedAt string       `json:"generated_at"`
-	Periods     []jsonPeriod `json:"periods"`
-	Hourly      []jsonPeriod `json:"hourly,omitempty"`
+	GeneratedAt   string                `json:"generated_at"`
+	Periods       []jsonPeriod          `json:"periods"`
+	Hourly        []jsonPeriod          `json:"hourly,omitempty"`
+	OutdoorWindow *models.OutdoorWindow `json:"outdoor_window,omitempty"`
 }
 
 type jsonAlert struct {
@@ -127,13 +128,14 @@ type jsonFreshness struct {
 }
 
 type jsonOutput struct {
-	Conditions *jsonConditions `json:"conditions,omitempty"`
-	Forecast   *jsonForecast   `json:"forecast,omitempty"`
-	Alerts     []jsonAlert     `json:"alerts,omitempty"`
-	Astronomy  *jsonAstronomy  `json:"astronomy,omitempty"`
-	AirQuality *jsonAirQuality `json:"air_quality,omitempty"`
-	Nowcast    *models.Nowcast `json:"nowcast,omitempty"`
-	Freshness  *jsonFreshness  `json:"freshness,omitempty"`
+	Conditions    *jsonConditions       `json:"conditions,omitempty"`
+	Forecast      *jsonForecast         `json:"forecast,omitempty"`
+	Alerts        []jsonAlert           `json:"alerts,omitempty"`
+	Astronomy     *jsonAstronomy        `json:"astronomy,omitempty"`
+	AirQuality    *jsonAirQuality       `json:"air_quality,omitempty"`
+	Nowcast       *models.Nowcast       `json:"nowcast,omitempty"`
+	OutdoorWindow *models.OutdoorWindow `json:"outdoor_window,omitempty"`
+	Freshness     *jsonFreshness        `json:"freshness,omitempty"`
 }
 
 func capHourly(periods []models.Period, limit int) []models.Period {
@@ -405,6 +407,10 @@ func buildJSONOutput(data RenderData, opts RenderOptions) jsonOutput {
 		}
 		if hourly := jsonPeriods(capHourly(data.Forecast.Hourly, opts.HourlyLimit), imperial); len(hourly) > 0 {
 			jf.Hourly = hourly
+		}
+		if data.Forecast.OutdoorWindow != nil {
+			jf.OutdoorWindow = data.Forecast.OutdoorWindow
+			out.OutdoorWindow = data.Forecast.OutdoorWindow
 		}
 		out.Forecast = jf
 	}

@@ -26,6 +26,10 @@ var hosts = []string{
 	"www.nhc.noaa.gov",
 	"opengeo.ncep.noaa.gov",
 	"mesonet.agron.iastate.edu",
+	"api.water.noaa.gov",
+	"api.tidesandcurrents.noaa.gov",
+	"www.ndbc.noaa.gov",
+	"services.swpc.noaa.gov",
 }
 
 func TestLiveSmoke(t *testing.T) {

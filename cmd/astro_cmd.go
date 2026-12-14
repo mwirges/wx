@@ -9,7 +9,6 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/astro"
-	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
@@ -37,6 +36,10 @@ func astroCommand() *cli.Command {
 				Aliases: []string{"j"},
 				Usage:   "force JSON output",
 			},
+			&cli.BoolFlag{
+				Name:  "no-cache",
+				Usage: "bypass the local cache",
+			},
 		},
 		Action: runAstro,
 	}
@@ -52,6 +55,7 @@ func runAstro(c *cli.Context) error {
 	}
 
 	forceJSON := c.Bool("json")
+	noCache := c.Bool("no-cache")
 
 	var locParts []string
 	args := c.Args().Slice()
@@ -67,15 +71,14 @@ func runAstro(c *cli.Context) error {
 			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
 		case arg == "--json" || arg == "-j":
 			forceJSON = true
+		case arg == "--no-cache":
+			noCache = true
 		case !strings.HasPrefix(arg, "-"):
 			locParts = append(locParts, arg)
 		}
 	}
 
-	ch, err := cache.New()
-	if err != nil {
-		ch = cache.NewNoOp()
-	}
+	ch := initCache(noCache)
 
 	locInput := c.String("location")
 	if locInput == "" && len(locParts) > 0 {
@@ -112,6 +115,7 @@ func runAstro(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("calculating astronomical ephemeris: %w", err)
 	}
+	enrichAstroSpaceWeather(ctx, loc, ch, astronomy)
 
 	payload := &models.AstroPayload{
 		Location:     loc.DisplayName,

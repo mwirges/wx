@@ -92,7 +92,7 @@ func NewApp() *cli.App {
 			},
 		},
 		Action:   action,
-		Commands: []*cli.Command{configCommand(), locationsCommand(), radarCommand(), monitorCommand(), hourlyCommand(), historyCommand(), chaseCommand(), outlookCommand(), spcCommand(), aqiCommand(), astroCommand(), nowcastCommand(), climateCommand(), soundingCommand(), tropicsCommand(), mcpCommand()},
+		Commands: append([]*cli.Command{configCommand(), locationsCommand(), radarCommand(), monitorCommand(), hourlyCommand(), historyCommand(), chaseCommand(), outlookCommand(), spcCommand(), aqiCommand(), astroCommand(), nowcastCommand(), climateCommand(), soundingCommand(), tropicsCommand(), mcpCommand()}, featureCommands()...),
 		ExitErrHandler: func(c *cli.Context, err error) {
 			if err != nil && err.Error() != "" {
 				fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -303,6 +303,10 @@ func runWeather(c *cli.Context, opts weatherOpts) error {
 		if a, err := astro.Calculate(loc.Lat, loc.Lon, obsTime); err == nil {
 			cond.Astronomy = a
 		}
+	}
+
+	if opts.showHourly {
+		attachOutdoorWindow(cond, fc, loc, units)
 	}
 
 	renderErr := output.Render(output.RenderData{
