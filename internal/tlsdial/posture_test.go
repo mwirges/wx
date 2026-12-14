@@ -13,16 +13,18 @@ import (
 	"testing"
 )
 
-// defaultClientSites are production files that dial through http.DefaultClient.
-var defaultClientSites = []struct {
-	file string
-	host string
+// boundedClientSites are production files that dial through bounded-timeout
+// package clients (with Transport == nil so OS system roots are preserved).
+var boundedClientSites = []struct {
+	file   string
+	host   string
+	client string
 }{
-	{"internal/location/geocode.go", "nominatim.openstreetmap.org"},
-	{"internal/location/ipgeo.go", "ipinfo.io"},
-	{"internal/provider/nws/radar.go", "opengeo.ncep.noaa.gov"},
-	{"internal/provider/nws/radar.go", "mesonet.agron.iastate.edu"},
-	{"internal/provider/nws/radar.go", "api.weather.gov"},
+	{"internal/location/geocode.go", "nominatim.openstreetmap.org", "locationHTTPClient"},
+	{"internal/location/ipgeo.go", "ipinfo.io", "locationHTTPClient"},
+	{"internal/provider/nws/radar.go", "opengeo.ncep.noaa.gov", "radarHTTPClient"},
+	{"internal/provider/nws/radar.go", "mesonet.agron.iastate.edu", "radarHTTPClient"},
+	{"internal/provider/nws/radar.go", "api.weather.gov", "radarHTTPClient"},
 }
 
 func TestProductionClientsUseSystemRoots(t *testing.T) {
@@ -51,13 +53,13 @@ func TestProductionClientsUseSystemRoots(t *testing.T) {
 
 func TestDefaultClientCallSites(t *testing.T) {
 	root := moduleRoot(t)
-	for _, site := range defaultClientSites {
+	for _, site := range boundedClientSites {
 		body, err := os.ReadFile(filepath.Join(root, site.file))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(body), "http.DefaultClient") {
-			t.Errorf("%s no longer uses http.DefaultClient", site.file)
+		if !strings.Contains(string(body), site.client) {
+			t.Errorf("%s no longer uses %s", site.file, site.client)
 		}
 		if !strings.Contains(string(body), site.host) {
 			t.Errorf("%s no longer names %s", site.file, site.host)

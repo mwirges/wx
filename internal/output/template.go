@@ -33,23 +33,23 @@ type TemplateConditions struct {
 	Description   string
 	ConditionCode string
 
-	Temp          float64
-	TempStr       string
-	TempF         float64
-	TempC         float64
+	Temp    float64
+	TempStr string
+	TempF   float64
+	TempC   float64
 
-	FeelsLike     *float64
-	FeelsLikeStr  string
-	FeelsLikeF    *float64
-	FeelsLikeC    *float64
+	FeelsLike    *float64
+	FeelsLikeStr string
+	FeelsLikeF   *float64
+	FeelsLikeC   *float64
 
-	DewPoint      *float64
-	DewPointStr   string
-	DewPointF     *float64
-	DewPointC     *float64
+	DewPoint    *float64
+	DewPointStr string
+	DewPointF   *float64
+	DewPointC   *float64
 
-	Humidity      *float64
-	HumidityStr   string
+	Humidity    *float64
+	HumidityStr string
 
 	WindSpeed     *float64
 	WindSpeedStr  string
@@ -60,18 +60,18 @@ type TemplateConditions struct {
 	WindGust      *float64
 	WindGustStr   string
 
-	Pressure      *float64
-	PressureStr   string
-	PressureInhg  *float64
-	PressureHpa   *float64
+	Pressure     *float64
+	PressureStr  string
+	PressureInhg *float64
+	PressureHpa  *float64
 
 	Visibility    *float64
 	VisibilityStr string
 	VisibilityMi  *float64
 	VisibilityKm  *float64
 
-	Astronomy     *TemplateAstronomy
-	AirQuality    *TemplateAirQuality
+	Astronomy  *TemplateAstronomy
+	AirQuality *TemplateAirQuality
 }
 
 // TemplateAirQuality provides air quality and UV information.
@@ -528,8 +528,8 @@ func ExecuteTemplate(tmplStr string, data RenderData, opts RenderOptions, w io.W
 	return tmpl.Execute(w, ctx)
 }
 
-func renderTemplate(data RenderData, opts RenderOptions) error {
-	return ExecuteTemplate(opts.Template, data, opts, os.Stdout)
+func renderTemplateTo(w io.Writer, data RenderData, opts RenderOptions) error {
+	return ExecuteTemplate(opts.Template, data, opts, w)
 }
 
 func toInt(v any) int {

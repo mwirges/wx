@@ -275,4 +275,3 @@ func TestInteractiveView_ErrorKeepsLineBudget(t *testing.T) {
 		}
 	}
 }
-

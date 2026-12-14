@@ -20,20 +20,20 @@ type obsValue struct {
 
 type observationResponse struct {
 	Properties struct {
-		Station         string   `json:"station"`
-		Timestamp       string   `json:"timestamp"`
-		TextDescription string   `json:"textDescription"`
-		Icon            string   `json:"icon"`
-		Temperature     obsValue `json:"temperature"`
-		WindSpeed       obsValue `json:"windSpeed"`
-		WindDirection   obsValue `json:"windDirection"`
-		WindGust        obsValue `json:"windGust"`
+		Station          string   `json:"station"`
+		Timestamp        string   `json:"timestamp"`
+		TextDescription  string   `json:"textDescription"`
+		Icon             string   `json:"icon"`
+		Temperature      obsValue `json:"temperature"`
+		WindSpeed        obsValue `json:"windSpeed"`
+		WindDirection    obsValue `json:"windDirection"`
+		WindGust         obsValue `json:"windGust"`
 		RelativeHumidity obsValue `json:"relativeHumidity"`
-		Dewpoint        obsValue `json:"dewpoint"`
-		WindChill       obsValue `json:"windChill"`
-		HeatIndex       obsValue `json:"heatIndex"`
+		Dewpoint         obsValue `json:"dewpoint"`
+		WindChill        obsValue `json:"windChill"`
+		HeatIndex        obsValue `json:"heatIndex"`
 		SeaLevelPressure obsValue `json:"seaLevelPressure"`
-		Visibility      obsValue `json:"visibility"`
+		Visibility       obsValue `json:"visibility"`
 	} `json:"properties"`
 }
 
@@ -82,10 +82,10 @@ func (p *Provider) CurrentConditions(ctx context.Context, loc location.Location,
 		Description:   obs.Properties.TextDescription,
 		ConditionCode: parseConditionCode(obs.Properties.Icon),
 
-		TempC:       obs.Properties.Temperature.Value,
-		WindChillC:  obs.Properties.WindChill.Value,
-		HeatIndexC:  obs.Properties.HeatIndex.Value,
-		FeelsLikeC:  models.ComputeFeelsLike(obs.Properties.WindChill.Value, obs.Properties.HeatIndex.Value),
+		TempC:      obs.Properties.Temperature.Value,
+		WindChillC: obs.Properties.WindChill.Value,
+		HeatIndexC: obs.Properties.HeatIndex.Value,
+		FeelsLikeC: models.ComputeFeelsLike(obs.Properties.WindChill.Value, obs.Properties.HeatIndex.Value),
 
 		DewPointC:   obs.Properties.Dewpoint.Value,
 		HumidityPct: obs.Properties.RelativeHumidity.Value,

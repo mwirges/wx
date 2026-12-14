@@ -4,15 +4,15 @@ import "time"
 
 // DailyNormals holds 30-year NOAA Climate Normals (1991–2020) for a specific date.
 type DailyNormals struct {
-	Date          time.Time `json:"date"`
-	NormalHighF   float64   `json:"normal_high_f"`
-	NormalHighC   float64   `json:"normal_high_c"`
-	NormalLowF    float64   `json:"normal_low_f"`
-	NormalLowC    float64   `json:"normal_low_c"`
-	NormalMeanF   float64   `json:"normal_mean_f"`
-	NormalMeanC   float64   `json:"normal_mean_c"`
-	NormalPrecipIn float64  `json:"normal_precip_in"`
-	NormalPrecipMM float64  `json:"normal_precip_mm"`
+	Date           time.Time `json:"date"`
+	NormalHighF    float64   `json:"normal_high_f"`
+	NormalHighC    float64   `json:"normal_high_c"`
+	NormalLowF     float64   `json:"normal_low_f"`
+	NormalLowC     float64   `json:"normal_low_c"`
+	NormalMeanF    float64   `json:"normal_mean_f"`
+	NormalMeanC    float64   `json:"normal_mean_c"`
+	NormalPrecipIn float64   `json:"normal_precip_in"`
+	NormalPrecipMM float64   `json:"normal_precip_mm"`
 }
 
 // DailyRecord represents an all-time station daily record for a calendar day.
@@ -21,7 +21,7 @@ type DailyRecord struct {
 	ValueC  float64 `json:"value_c"`
 	ValueIn float64 `json:"value_in,omitempty"` // For precipitation records
 	ValueMM float64 `json:"value_mm,omitempty"`
-	Years   []int   `json:"years"`              // Years record was set/tied, e.g. [2021, 2025]
+	Years   []int   `json:"years"` // Years record was set/tied, e.g. [2021, 2025]
 }
 
 // DailyRecords holds all historical extremes for a calendar day.
@@ -29,9 +29,9 @@ type DailyRecords struct {
 	RecordHigh        DailyRecord `json:"record_high"`
 	RecordLow         DailyRecord `json:"record_low"`
 	RecordPrecip      DailyRecord `json:"record_precip"`
-	ColdestHigh       DailyRecord `json:"coldest_high"`       // Lowest daytime maximum
-	WarmestLow        DailyRecord `json:"warmest_low"`        // Highest nighttime minimum
-	PeriodOfRecord    string      `json:"period_of_record"`   // e.g. "1940–2025"
+	ColdestHigh       DailyRecord `json:"coldest_high"`     // Lowest daytime maximum
+	WarmestLow        DailyRecord `json:"warmest_low"`      // Highest nighttime minimum
+	PeriodOfRecord    string      `json:"period_of_record"` // e.g. "1940–2025"
 	TotalYearsSampled int         `json:"total_years_sampled"`
 }
 
@@ -54,7 +54,7 @@ type ClimateDeparture struct {
 
 // MonthlyNormals holds monthly summary normals for the current month.
 type MonthlyNormals struct {
-	MonthName           string  `json:"month_name"`       // "September"
+	MonthName           string  `json:"month_name"` // "September"
 	NormalAvgHighF      float64 `json:"normal_avg_high_f"`
 	NormalAvgHighC      float64 `json:"normal_avg_high_c"`
 	NormalAvgLowF       float64 `json:"normal_avg_low_f"`

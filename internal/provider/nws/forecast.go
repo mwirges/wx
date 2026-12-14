@@ -137,17 +137,19 @@ func (p *Provider) Forecast(ctx context.Context, loc location.Location, hourly b
 }
 
 // parseWindKPH extracts a km/h value from an NWS wind speed string.
-// NWS strings look like "10 mph", "5 to 15 mph", "Calm".
+// NWS strings look like "10 mph", "5 to 15 mph", "20 km/h", "15 knots", "Calm".
 // Returns the upper bound converted to km/h.
 func parseWindKPH(s string) float64 {
 	s = strings.TrimSpace(strings.ToLower(s))
 	if s == "" || s == "calm" {
 		return 0
 	}
+	isKPH := strings.HasSuffix(s, " km/h") || strings.HasSuffix(s, " kph")
+	isKnots := strings.HasSuffix(s, " knots") || strings.HasSuffix(s, " knot") || strings.HasSuffix(s, " kts") || strings.HasSuffix(s, " kt")
 	// Remove unit suffix
-	s = strings.TrimSuffix(s, " mph")
-	s = strings.TrimSuffix(s, " km/h")
-	s = strings.TrimSuffix(s, " knots")
+	for _, suf := range []string{" mph", " km/h", " kph", " knots", " knot", " kts", " kt"} {
+		s = strings.TrimSuffix(s, suf)
+	}
 
 	// "5 to 15" → take upper bound
 	if idx := strings.Index(s, " to "); idx >= 0 {
@@ -157,6 +159,12 @@ func parseWindKPH(s string) float64 {
 	val, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	if err != nil {
 		return 0
+	}
+	if isKPH {
+		return val
+	}
+	if isKnots {
+		return val * 1.852
 	}
 	return mphToKPH(val)
 }

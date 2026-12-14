@@ -62,7 +62,7 @@ func Calculate(lat, lon float64, t time.Time) (*models.Astronomy, error) {
 	sunTrueLong := geomMeanLongSun + sunEqOfCtr
 	sunAppLong := sunTrueLong - 0.00569 - 0.00478*math.Sin(degToRad(125.04-1934.136*T))
 
-	meanObliqEcliptic := 23.0 + (26.0+((21.448-T*(46.815+T*(0.00059-T*0.001813))))/60.0)/60.0
+	meanObliqEcliptic := 23.0 + (26.0+(21.448-T*(46.815+T*(0.00059-T*0.001813)))/60.0)/60.0
 	obliqCorr := meanObliqEcliptic + 0.00256*math.Cos(degToRad(125.04-1934.136*T))
 
 	sinDeclination := math.Sin(degToRad(obliqCorr)) * math.Sin(degToRad(sunAppLong))

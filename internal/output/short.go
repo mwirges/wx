@@ -2,7 +2,9 @@ package output
 
 import (
 	"fmt"
+	"io"
 	"math"
+	"os"
 	"strings"
 )
 
@@ -146,10 +148,14 @@ func FormatShort(data RenderData, opts RenderOptions) string {
 }
 
 func renderShort(data RenderData, opts RenderOptions) error {
+	return renderShortTo(os.Stdout, data, opts)
+}
+
+func renderShortTo(w io.Writer, data RenderData, opts RenderOptions) error {
 	out := FormatShort(data, opts)
 	if out == "" {
 		return fmt.Errorf("no weather data available")
 	}
-	fmt.Println(out)
-	return nil
+	_, err := fmt.Fprintln(w, out)
+	return err
 }

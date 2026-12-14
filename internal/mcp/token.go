@@ -47,10 +47,15 @@ func WriteTokenFile(path, token string) error {
 	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
 		return errors.New("mcp: token file must not be a symlink")
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(path), ".mcp-token-*.tmp")
 	if err != nil {
 		return fmt.Errorf("mcp: token temp: %w", err)
+	}
+	tmp := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
 	}
 	_, werr := io.WriteString(f, token+"\n")
 	cerr := f.Close()
@@ -60,10 +65,6 @@ func WriteTokenFile(path, token string) error {
 			return werr
 		}
 		return cerr
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)

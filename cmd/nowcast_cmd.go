@@ -3,13 +3,11 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/nowcast"
@@ -46,46 +44,16 @@ func runNowcast(c *cli.Context) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 20*time.Second)
 	defer cancel()
 
-	cfg, _ := config.Load()
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
-
-	forceJSON := c.Bool("json")
-
-	var locParts []string
-	args := c.Args().Slice()
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--location" || arg == "-l":
-			if i+1 < len(args) {
-				locParts = append(locParts, args[i+1])
-				i++
-			}
-		case strings.HasPrefix(arg, "--location="):
-			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
-		case arg == "--json" || arg == "-j":
-			forceJSON = true
-		case strings.HasPrefix(arg, "--units=") || arg == "--units" || arg == "-u":
-			// Handled by c.String("units")
-		case !strings.HasPrefix(arg, "-"):
-			locParts = append(locParts, arg)
-		}
-	}
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
+	forceJSON := argBool(c, trailing, "json")
 
 	ch, err := cache.New()
 	if err != nil {
 		ch = cache.NewNoOp()
 	}
 
-	locInput := c.String("location")
-	if locInput == "" && len(locParts) > 0 {
-		locInput = strings.Join(locParts, " ")
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
+	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
 
 	loc, err := location.Resolve(ctx, resolvedInput, ch)
@@ -93,21 +61,9 @@ func runNowcast(c *cli.Context) error {
 		return err
 	}
 
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
+	persistRecent(cfgLoaded, loc.DisplayName)
 
-	units := c.String("units")
-	if units == "" {
-		units = cfg.Units
-	}
-	if units == "" {
-		units = "imperial"
-	}
+	units := argUnits(c, trailing, cfg, resolvedInput, locInput, loc.DisplayName)
 
 	nc, err := nowcast.Fetch(ctx, loc.Lat, loc.Lon, loc.DisplayName, ch)
 	if err != nil {
@@ -119,7 +75,7 @@ func runNowcast(c *cli.Context) error {
 		Nowcast:  nc,
 	}
 
-	return output.RenderNowcast(payload, output.NowcastOptions{
+	return output.RenderNowcastTo(commandWriter(c), payload, output.NowcastOptions{
 		ForceJSON: forceJSON,
 		Units:     units,
 	})

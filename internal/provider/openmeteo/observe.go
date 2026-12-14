@@ -2,10 +2,7 @@ package openmeteo
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"time"
 
 	"github.com/mwirges/wx/internal/astro"
@@ -17,12 +14,12 @@ import (
 const conditionsTTL = 5 * time.Minute
 
 type currentConditionsResponse struct {
-	Latitude            float64 `json:"latitude"`
-	Longitude           float64 `json:"longitude"`
-	UtcOffsetSeconds    int     `json:"utc_offset_seconds"`
-	Timezone            string  `json:"timezone"`
-	TimezoneAbbr        string  `json:"timezone_abbreviation"`
-	Current             struct {
+	Latitude         float64 `json:"latitude"`
+	Longitude        float64 `json:"longitude"`
+	UtcOffsetSeconds int     `json:"utc_offset_seconds"`
+	Timezone         string  `json:"timezone"`
+	TimezoneAbbr     string  `json:"timezone_abbreviation"`
+	Current          struct {
 		Time                int64    `json:"time"`
 		Temperature2m       float64  `json:"temperature_2m"`
 		RelativeHumidity2m  float64  `json:"relative_humidity_2m"`
@@ -52,27 +49,9 @@ func (p *Provider) CurrentConditions(ctx context.Context, loc location.Location,
 		p.baseURL, loc.Lat, loc.Lon,
 	)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("openmeteo: build conditions request: %w", err)
-	}
-	req.Header.Set("User-Agent", "wx/1.0 (github.com/mwirges/wx)")
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("openmeteo: current conditions: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("openmeteo: HTTP %d: %s", resp.StatusCode, string(body))
-	}
-
 	var data currentConditionsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return nil, fmt.Errorf("openmeteo: decode conditions: %w", err)
+	if err := p.getJSON(ctx, reqURL, &data); err != nil {
+		return nil, fmt.Errorf("openmeteo: current conditions: %w", err)
 	}
 
 	obsTime := time.Unix(data.Current.Time, 0)

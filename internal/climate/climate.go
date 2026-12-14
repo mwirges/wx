@@ -23,9 +23,9 @@ const (
 
 type stnMetaResponse struct {
 	Meta []struct {
-		Name  string    `json:"name"`
-		State string    `json:"state"`
-		Elev  *float64  `json:"elev"`
+		Name           string     `json:"name"`
+		State          string     `json:"state"`
+		Elev           *float64   `json:"elev"`
 		LL             []float64  `json:"ll"` // [lon, lat]
 		Sids           []string   `json:"sids"`
 		UID            int        `json:"uid"`
@@ -274,7 +274,6 @@ func (cl *Client) findClosestStation(ctx context.Context, lat, lon float64) (sid
 
 func (cl *Client) fetchStationNormals(ctx context.Context, sid string, targetDate time.Time, report *models.ClimateReport) error {
 	year := targetDate.Year()
-	month := int(targetDate.Month())
 	monthStart := time.Date(year, targetDate.Month(), 1, 0, 0, 0, 0, time.Local)
 	monthEnd := monthStart.AddDate(0, 1, -1)
 
@@ -370,8 +369,6 @@ func (cl *Client) fetchStationNormals(ctx context.Context, sid string, targetDat
 			NormalTotalPrecipMM: monthPrecipSum * 25.4,
 		}
 	}
-
-	_ = month
 
 	return nil
 }

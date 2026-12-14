@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,7 +12,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/urfave/cli/v2"
-	"golang.org/x/term"
 
 	"github.com/mwirges/wx/internal/cache"
 	"github.com/mwirges/wx/internal/chase"
@@ -20,6 +20,8 @@ import (
 	"github.com/mwirges/wx/internal/output"
 	"github.com/mwirges/wx/internal/radar"
 )
+
+var errChaseQuit = errors.New("chase quit")
 
 func chaseCommand() *cli.Command {
 	return &cli.Command{
@@ -123,7 +125,7 @@ func runChase(c *cli.Context) error {
 	// Direct SPC outlook mode if requested
 	if onlySPC {
 		if payload.SPC != nil {
-			return output.RenderSPC(payload.SPC, output.SPCOptions{ForceJSON: forceJSON, ForcePretty: !forceJSON})
+			return output.RenderSPCTo(commandWriter(c), payload.SPC, output.SPCOptions{ForceJSON: forceJSON, ForcePretty: !forceJSON})
 		}
 		return fmt.Errorf("no SPC convective data available")
 	}
@@ -150,11 +152,12 @@ func runChase(c *cli.Context) error {
 	}
 
 	// JSON mode
+	w := commandWriter(c)
 	if forceJSON {
-		return output.RenderChase(payload, output.ChaseOptions{ForceJSON: true})
+		return output.RenderChaseTo(w, payload, output.ChaseOptions{ForceJSON: true})
 	}
 
-	isTTY := term.IsTerminal(int(os.Stdout.Fd()))
+	isTTY := writerIsTTY(w)
 
 	// Check if a specific cluster ID was requested
 	var targetCluster *models.StormCluster
@@ -182,14 +185,18 @@ func runChase(c *cli.Context) error {
 	// If a specific cluster was targeted without --radar
 	if targetCluster != nil {
 		if !isTTY || listOnly {
-			return output.RenderClusterDetail(os.Stdout, targetCluster, output.ChaseOptions{ForcePretty: true})
+			return output.RenderClusterDetail(w, targetCluster, output.ChaseOptions{ForcePretty: true})
 		}
-		return runInteractiveCluster(targetCluster, ch)
+		err := runInteractiveCluster(targetCluster, ch)
+		if errors.Is(err, errChaseQuit) {
+			return nil
+		}
+		return err
 	}
 
 	// Non-interactive list output
 	if !isTTY || listOnly {
-		return output.RenderChase(payload, output.ChaseOptions{ForcePretty: true})
+		return output.RenderChaseTo(w, payload, output.ChaseOptions{ForcePretty: true})
 	}
 
 	// Interactive master-detail navigation
@@ -246,6 +253,9 @@ func runInteractiveChase(payload *models.ChasePayload, ch *cache.Cache) error {
 					}
 					// Drill down into cluster
 					if err := runInteractiveCluster(selected, ch); err != nil {
+						if errors.Is(err, errChaseQuit) {
+							return nil
+						}
 						return err
 					}
 				} else {
@@ -269,7 +279,7 @@ func runInteractiveCluster(c *models.StormCluster, ch *cache.Cache) error {
 		}
 		input = strings.TrimSpace(input)
 		if input == "q" || input == "quit" || input == "exit" {
-			os.Exit(0)
+			return errChaseQuit
 		}
 		if input == "b" || input == "back" {
 			return nil
@@ -293,10 +303,15 @@ func runInteractiveCluster(c *models.StormCluster, ch *cache.Cache) error {
 }
 
 func launchChaseRadar(lat, lon float64, name string, ch *cache.Cache) error {
+	cc := ""
+	if location.IsUSCoords(lat, lon) {
+		cc = "US"
+	}
 	loc := location.Location{
 		Lat:         lat,
 		Lon:         lon,
 		DisplayName: name,
+		CountryCode: cc,
 	}
 
 	prov, err := radar.ForLocation(loc)

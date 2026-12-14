@@ -43,7 +43,7 @@ func RenderTropicsTo(w io.Writer, payload *models.TropicsPayload, opts TropicsOp
 		return fmt.Errorf("tropics: empty payload")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)

@@ -32,11 +32,11 @@ type ConvectiveIndices struct {
 	MULI   *float64 `json:"muli_c,omitempty"`     // Most-unstable Lifted Index (°C)
 
 	// Moisture & Melting
-	PWATIn         *float64 `json:"pwat_in,omitempty"`          // Precipitable Water (inches)
-	PWATMm         *float64 `json:"pwat_mm,omitempty"`          // Precipitable Water (mm)
-	FreezingLevelM *float64 `json:"freezing_level_m,omitempty"` // Freezing / Melting Level (meters)
-	FreezingLevelFT *float64 `json:"freezing_level_ft,omitempty"`// Freezing / Melting Level (feet)
-	DCAPE          *float64 `json:"dcape_jkg,omitempty"`        // Downdraft CAPE (J/kg)
+	PWATIn          *float64 `json:"pwat_in,omitempty"`           // Precipitable Water (inches)
+	PWATMm          *float64 `json:"pwat_mm,omitempty"`           // Precipitable Water (mm)
+	FreezingLevelM  *float64 `json:"freezing_level_m,omitempty"`  // Freezing / Melting Level (meters)
+	FreezingLevelFT *float64 `json:"freezing_level_ft,omitempty"` // Freezing / Melting Level (feet)
+	DCAPE           *float64 `json:"dcape_jkg,omitempty"`         // Downdraft CAPE (J/kg)
 
 	// Kinematics & Vertical Wind Shear
 	BulkShear01KT *float64 `json:"bulk_shear_0_1km_kt,omitempty"` // 0-1km Bulk Wind Difference (knots)

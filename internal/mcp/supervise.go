@@ -48,6 +48,13 @@ func watchStdin(ctx context.Context, r io.Reader, cancel context.CancelFunc) {
 	}()
 	select {
 	case <-ctx.Done():
+		if c, ok := r.(io.Closer); ok {
+			_ = c.Close()
+			select {
+			case <-done:
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
 	case <-done:
 		cancel()
 	}

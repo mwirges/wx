@@ -19,11 +19,12 @@ func newTestProvider(baseURL string) *Provider {
 }
 
 // mockNWSServer sets up a minimal NWS API mock covering:
-//   /points/{lat},{lon}         → grid info + stations URL
-//   /gridpoints/.../stations    → station list
-//   /stations/{id}/observations/latest → observation
-//   /gridpoints/.../forecast    → forecast
-//   /alerts/active              → alerts
+//
+//	/points/{lat},{lon}         → grid info + stations URL
+//	/gridpoints/.../stations    → station list
+//	/stations/{id}/observations/latest → observation
+//	/gridpoints/.../forecast    → forecast
+//	/alerts/active              → alerts
 func mockNWSServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
@@ -157,13 +158,13 @@ func mockNWSServer(t *testing.T) *httptest.Server {
 			"features": []map[string]any{
 				{
 					"properties": map[string]any{
-						"event":    "Wind Advisory",
-						"headline": "Wind Advisory in effect until 6 PM",
-						"severity": "Moderate",
-						"urgency":  "Expected",
+						"event":     "Wind Advisory",
+						"headline":  "Wind Advisory in effect until 6 PM",
+						"severity":  "Moderate",
+						"urgency":   "Expected",
 						"effective": "2026-03-22T12:00:00-05:00",
-						"expires":  "2026-03-22T18:00:00-05:00",
-						"areaDesc": "Jackson County",
+						"expires":   "2026-03-22T18:00:00-05:00",
+						"areaDesc":  "Jackson County",
 					},
 				},
 			},

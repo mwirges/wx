@@ -9,14 +9,14 @@ import (
 
 func TestCalculateMoon_KnownPhases(t *testing.T) {
 	tests := []struct {
-		name         string
-		utcTime      time.Time
-		wantPhase    string
-		wantIcon     string
-		minIllum     float64
-		maxIllum     float64
-		minAge       float64
-		maxAge       float64
+		name      string
+		utcTime   time.Time
+		wantPhase string
+		wantIcon  string
+		minIllum  float64
+		maxIllum  float64
+		minAge    float64
+		maxAge    float64
 	}{
 		{
 			name:      "New Moon 2024-01-11",

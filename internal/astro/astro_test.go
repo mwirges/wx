@@ -258,4 +258,3 @@ func TestCalculate_TwilightsAndSolarCoordinates(t *testing.T) {
 		t.Errorf("expected current period 'Daylight', got %q", res.CurrentPeriod)
 	}
 }
-

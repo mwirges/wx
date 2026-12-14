@@ -3,14 +3,12 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/urfave/cli/v2"
 
 	"github.com/mwirges/wx/internal/astro"
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/models"
 	"github.com/mwirges/wx/internal/output"
@@ -46,44 +44,16 @@ func runAstro(c *cli.Context) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 20*time.Second)
 	defer cancel()
 
-	cfg, _ := config.Load()
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
-
-	forceJSON := c.Bool("json")
-
-	var locParts []string
-	args := c.Args().Slice()
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--location" || arg == "-l":
-			if i+1 < len(args) {
-				locParts = append(locParts, args[i+1])
-				i++
-			}
-		case strings.HasPrefix(arg, "--location="):
-			locParts = append(locParts, strings.TrimPrefix(arg, "--location="))
-		case arg == "--json" || arg == "-j":
-			forceJSON = true
-		case !strings.HasPrefix(arg, "-"):
-			locParts = append(locParts, arg)
-		}
-	}
+	cfg, cfgLoaded := loadConfigSafe()
+	trailing, pos := parseSubcommandArgs(c)
+	forceJSON := argBool(c, trailing, "json")
 
 	ch, err := cache.New()
 	if err != nil {
 		ch = cache.NewNoOp()
 	}
 
-	locInput := c.String("location")
-	if locInput == "" && len(locParts) > 0 {
-		locInput = strings.Join(locParts, " ")
-	}
-	if locInput == "" {
-		locInput = cfg.DefaultLocation
-	}
+	locInput := argLocation(c, trailing, pos, cfg)
 	resolvedInput := cfg.ResolveLocation(locInput)
 
 	loc, err := location.Resolve(ctx, resolvedInput, ch)
@@ -91,16 +61,10 @@ func runAstro(c *cli.Context) error {
 		return err
 	}
 
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
+	persistRecent(cfgLoaded, loc.DisplayName)
 
 	calcTime := time.Now()
-	if dateStr := c.String("date"); dateStr != "" {
+	if dateStr := argString(c, trailing, "date"); dateStr != "" {
 		if parsed, err := time.ParseInLocation("2006-01-02", dateStr, time.Local); err == nil {
 			calcTime = parsed
 		} else {
@@ -121,7 +85,7 @@ func runAstro(c *cli.Context) error {
 		Astronomy:    astronomy,
 	}
 
-	return output.RenderAstro(payload, output.AstroOptions{
+	return output.RenderAstroTo(commandWriter(c), payload, output.AstroOptions{
 		ForceJSON: forceJSON,
 	})
 }

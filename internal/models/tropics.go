@@ -6,16 +6,16 @@ import "time"
 type TropicalClassification string
 
 const (
-	ClassHurricane            TropicalClassification = "HU"
-	ClassTropicalStorm        TropicalClassification = "TS"
-	ClassTropicalDepression   TropicalClassification = "TD"
-	ClassPotentialCyclone     TropicalClassification = "PTC"
-	ClassSubtropicalStorm     TropicalClassification = "SS"
-	ClassSubtropicalDepr      TropicalClassification = "SD"
-	ClassPostTropical         TropicalClassification = "POST"
-	ClassExtratropical        TropicalClassification = "EX"
-	ClassRemnantLow           TropicalClassification = "LO"
-	ClassDisturbance          TropicalClassification = "DB"
+	ClassHurricane          TropicalClassification = "HU"
+	ClassTropicalStorm      TropicalClassification = "TS"
+	ClassTropicalDepression TropicalClassification = "TD"
+	ClassPotentialCyclone   TropicalClassification = "PTC"
+	ClassSubtropicalStorm   TropicalClassification = "SS"
+	ClassSubtropicalDepr    TropicalClassification = "SD"
+	ClassPostTropical       TropicalClassification = "POST"
+	ClassExtratropical      TropicalClassification = "EX"
+	ClassRemnantLow         TropicalClassification = "LO"
+	ClassDisturbance        TropicalClassification = "DB"
 )
 
 // TropicalStorm represents an active or tracked tropical cyclone from the National Hurricane Center.
@@ -25,18 +25,18 @@ type TropicalStorm struct {
 	Name               string    `json:"name"`
 	Classification     string    `json:"classification"`
 	ClassificationName string    `json:"classification_name"`
-	Category           int       `json:"category"`             // 1-5 for Saffir-Simpson, 0 for TS/TD
-	CategoryLabel      string    `json:"category_label"`       // e.g., "Category 3 (Major)", "Tropical Storm"
-	IntensityKt        int       `json:"intensity_kt"`         // Knots
-	WindSpeedMph       int       `json:"wind_speed_mph"`       // MPH
-	WindSpeedKmh       int       `json:"wind_speed_kmh"`       // KM/H
-	PressureMb         int       `json:"pressure_mb"`          // Millibars / hPa
-	PressureInHg       float64   `json:"pressure_inhg"`        // Inches of mercury
+	Category           int       `json:"category"`       // 1-5 for Saffir-Simpson, 0 for TS/TD
+	CategoryLabel      string    `json:"category_label"` // e.g., "Category 3 (Major)", "Tropical Storm"
+	IntensityKt        int       `json:"intensity_kt"`   // Knots
+	WindSpeedMph       int       `json:"wind_speed_mph"` // MPH
+	WindSpeedKmh       int       `json:"wind_speed_kmh"` // KM/H
+	PressureMb         int       `json:"pressure_mb"`    // Millibars / hPa
+	PressureInHg       float64   `json:"pressure_inhg"`  // Inches of mercury
 	Latitude           float64   `json:"latitude"`
 	Longitude          float64   `json:"longitude"`
-	LocationText       string    `json:"location_text"`        // e.g. "23.6N 113.8W"
-	MovementDir        int       `json:"movement_dir"`         // Heading in degrees (0-360)
-	MovementCompass    string    `json:"movement_compass"`     // Compass cardinal e.g. "NNE"
+	LocationText       string    `json:"location_text"`    // e.g. "23.6N 113.8W"
+	MovementDir        int       `json:"movement_dir"`     // Heading in degrees (0-360)
+	MovementCompass    string    `json:"movement_compass"` // Compass cardinal e.g. "NNE"
 	MovementSpeedMph   int       `json:"movement_speed_mph"`
 	MovementSpeedKmh   int       `json:"movement_speed_kmh"`
 	Headline           string    `json:"headline,omitempty"`
@@ -55,13 +55,13 @@ type TropicalStorm struct {
 
 // TropicalDisturbance represents an invest area or area of interest in the Tropical Weather Outlook.
 type TropicalDisturbance struct {
-	ID          string `json:"id"`                    // e.g. "AL91"
-	Basin       string `json:"basin"`                 // "Atlantic", "Eastern Pacific", "Central Pacific"
-	Name        string `json:"name"`                  // e.g. "Central Subtropical Atlantic"
-	Chance48h   int    `json:"chance_48h"`            // Percent (0-100)
-	Category48h string `json:"category_48h"`         // "low", "medium", "high"
-	Chance7d    int    `json:"chance_7d"`             // Percent (0-100)
-	Category7d  string `json:"category_7d"`          // "low", "medium", "high"
+	ID          string `json:"id"`           // e.g. "AL91"
+	Basin       string `json:"basin"`        // "Atlantic", "Eastern Pacific", "Central Pacific"
+	Name        string `json:"name"`         // e.g. "Central Subtropical Atlantic"
+	Chance48h   int    `json:"chance_48h"`   // Percent (0-100)
+	Category48h string `json:"category_48h"` // "low", "medium", "high"
+	Chance7d    int    `json:"chance_7d"`    // Percent (0-100)
+	Category7d  string `json:"category_7d"`  // "low", "medium", "high"
 	Summary     string `json:"summary,omitempty"`
 }
 

@@ -273,6 +273,17 @@ func TestClassifyUpstreamErrorStatus(t *testing.T) {
 	if !errors.As(err, &te) || te.Code != "payload_too_large" {
 		t.Fatalf("classify remapped payload_too_large: %v", err)
 	}
+	for _, msg := range []string{
+		"climate: stnmeta status 429",
+		"sounding: http status 503 from https://spc",
+		"tropics: NHC current storms returned status 500",
+	} {
+		c := classify(errString(msg))
+		var te2 *toolError
+		if !errors.As(c, &te2) || (te2.Code != "rate_limited" && te2.Code != "upstream_http") {
+			t.Fatalf("classify(%q) = %v", msg, c)
+		}
+	}
 }
 
 func sampleRadarOut() radar.JSONRadarOutput {

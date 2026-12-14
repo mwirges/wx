@@ -385,6 +385,3 @@ func TestView_SplitWithLiveRadarNeverExceedsTerminalWidth(t *testing.T) {
 		}
 	}
 }
-
-
-

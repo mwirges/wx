@@ -11,7 +11,7 @@ func TestParseWindKPH(t *testing.T) {
 		wantMPH float64 // we verify the km/h value equals mphToKPH(wantMPH)
 	}{
 		{"10 mph", 10},
-		{"5 to 15 mph", 15},   // upper bound
+		{"5 to 15 mph", 15}, // upper bound
 		{"0 mph", 0},
 		{"Calm", 0},
 		{"calm", 0},
@@ -25,6 +25,22 @@ func TestParseWindKPH(t *testing.T) {
 		want := mphToKPH(tc.wantMPH)
 		if math.Abs(got-want) > 0.01 {
 			t.Errorf("parseWindKPH(%q) = %.4f, want %.4f", tc.input, got, want)
+		}
+	}
+
+	unitCases := []struct {
+		input   string
+		wantKPH float64
+	}{
+		{"20 km/h", 20.0},
+		{"10 to 25 km/h", 25.0},
+		{"10 knots", 18.52},
+		{"5 to 15 knots", 27.78},
+	}
+	for _, tc := range unitCases {
+		got := parseWindKPH(tc.input)
+		if math.Abs(got-tc.wantKPH) > 0.01 {
+			t.Errorf("parseWindKPH(%q) = %.4f, want %.4f", tc.input, got, tc.wantKPH)
 		}
 	}
 }

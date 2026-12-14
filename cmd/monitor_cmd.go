@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/mwirges/wx/internal/cache"
-	"github.com/mwirges/wx/internal/config"
 	"github.com/mwirges/wx/internal/location"
 	"github.com/mwirges/wx/internal/monitor"
 	"github.com/mwirges/wx/internal/provider"
@@ -46,8 +46,8 @@ func monitorCommand() *cli.Command {
 				Usage: "background weather refresh interval (e.g. 5m, 1h)",
 			},
 			&cli.BoolFlag{
-				Name:    "notify",
-				Usage:   "enable desktop notifications for new alerts",
+				Name:  "notify",
+				Usage: "enable desktop notifications for new alerts",
 			},
 			&cli.StringFlag{
 				Name:    "provider",
@@ -69,7 +69,7 @@ func monitorAction(c *cli.Context) error {
 		return fmt.Errorf("monitor mode requires a TTY")
 	}
 
-	cfg, _ := config.Load()
+	cfg, cfgLoaded := loadConfigSafe()
 
 	var (
 		ch  *cache.Cache
@@ -93,7 +93,8 @@ func monitorAction(c *cli.Context) error {
 	}
 	resolvedInput := cfg.ResolveLocation(locInput)
 
-	ctx := c.Context
+	ctx, cancel := context.WithTimeout(commandContext(c), 15*time.Second)
+	defer cancel()
 	loc, err := location.Resolve(ctx, resolvedInput, ch)
 	if err != nil {
 		return err
@@ -105,13 +106,7 @@ func monitorAction(c *cli.Context) error {
 		units = c.String("units")
 	}
 
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
+	persistRecent(cfgLoaded, loc.DisplayName)
 
 	preferredProv := c.String("provider")
 	if preferredProv == "" {

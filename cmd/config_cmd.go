@@ -30,8 +30,8 @@ func configCommand() *cli.Command {
 		Action: configShow,
 		Subcommands: []*cli.Command{
 			{
-				Name:  "show",
-				Usage: "show current configuration (default)",
+				Name:   "show",
+				Usage:  "show current configuration (default)",
 				Action: configShow,
 			},
 			{
@@ -92,6 +92,14 @@ func configShow(c *cli.Context) error {
 	}
 	printConfigField("notifications", notifVal)
 	printConfigField("menu_bar_format", cfg.MenuBarFormat)
+	printConfigField("mcp.enabled", fmt.Sprintf("%t", cfg.MCP.Enabled))
+	mcpPort := ""
+	if cfg.MCP.Port > 0 {
+		mcpPort = fmt.Sprintf("%d", cfg.MCP.Port)
+	}
+	printConfigField("mcp.port", mcpPort)
+	printConfigField("mcp.require_token", fmt.Sprintf("%t", cfg.MCP.RequireToken))
+	printConfigField("mcp.token_file", cfg.MCP.TokenFile)
 	fmt.Println()
 
 	if len(cfg.Favorites) > 0 {
@@ -215,6 +223,14 @@ func configSet(c *cli.Context) error {
 	}
 	printConfigField("notifications", notifVal)
 	printConfigField("menu_bar_format", cfg.MenuBarFormat)
+	printConfigField("mcp.enabled", fmt.Sprintf("%t", cfg.MCP.Enabled))
+	mcpPort := ""
+	if cfg.MCP.Port > 0 {
+		mcpPort = fmt.Sprintf("%d", cfg.MCP.Port)
+	}
+	printConfigField("mcp.port", mcpPort)
+	printConfigField("mcp.require_token", fmt.Sprintf("%t", cfg.MCP.RequireToken))
+	printConfigField("mcp.token_file", cfg.MCP.TokenFile)
 	fmt.Println()
 
 	return nil

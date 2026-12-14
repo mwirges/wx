@@ -19,7 +19,7 @@ type mockRadarProvider struct {
 	frame *radar.Frame
 }
 
-func (m *mockRadarProvider) Name() string { return "mock" }
+func (m *mockRadarProvider) Name() string                        { return "mock" }
 func (m *mockRadarProvider) Supports(loc location.Location) bool { return true }
 func (m *mockRadarProvider) CurrentFrame(ctx context.Context, loc location.Location, opts radar.Options, c *cache.Cache) (*radar.Frame, error) {
 	return m.frame, nil

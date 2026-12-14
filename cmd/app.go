@@ -24,6 +24,32 @@ import (
 
 // NewApp returns the configured urfave/cli application.
 func NewApp() *cli.App {
+	return newApp(false)
+}
+
+// newJSONApp returns a cli.App configured for concurrent in-process JSON
+// execution without attaching urfave/cli's shared global HelpFlag, VersionFlag,
+// or helpCommand singletons (which mutate internal state during Flag.Apply).
+func newJSONApp() *cli.App {
+	app := newApp(true)
+	app.HideHelp = true
+	app.HideHelpCommand = true
+	app.HideVersion = true
+	for _, c := range app.Commands {
+		hideCommandBuiltins(c)
+	}
+	return app
+}
+
+func hideCommandBuiltins(c *cli.Command) {
+	c.HideHelp = true
+	c.HideHelpCommand = true
+	for _, sub := range c.Subcommands {
+		hideCommandBuiltins(sub)
+	}
+}
+
+func newApp(forJSON bool) *cli.App {
 	cfgPath, _ := config.Path()
 
 	app := &cli.App{
@@ -127,15 +153,14 @@ func runWeather(c *cli.Context, opts weatherOpts) error {
 	ctx, cancel := context.WithTimeout(commandContext(c), 30*time.Second)
 	defer cancel()
 
-	// Load user config (missing file is not an error)
-	cfg, err := config.Load()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
-		cfg = &config.Config{}
-	}
+	// Load user config (missing file is not an error; malformed preserves existing file)
+	cfg, cfgLoaded := loadConfigSafe()
 
 	// Build cache
-	var ch *cache.Cache
+	var (
+		ch  *cache.Cache
+		err error
+	)
 	if c.Bool("no-cache") {
 		ch = cache.NewNoOp()
 	} else {
@@ -162,13 +187,7 @@ func runWeather(c *cli.Context, opts weatherOpts) error {
 	}
 
 	// Track in recents if resolution gave a display name
-	if loc.DisplayName != "" {
-		if cfg.AddRecent(loc.DisplayName) {
-			if cfgPath, pathErr := config.Path(); pathErr == nil {
-				_ = config.Save(cfgPath, cfg)
-			}
-		}
-	}
+	persistRecent(cfgLoaded, loc.DisplayName)
 
 	// Select provider
 	preferredProv := c.String("provider")
@@ -283,15 +302,64 @@ func runWeather(c *cli.Context, opts weatherOpts) error {
 			prov = fallbackProv
 			cond, fc, alerts, condErr, fcErr, alErr = fetchData(prov)
 		}
+	} else if (fcErr != nil || alErr != nil) && !c.IsSet("provider") {
+		if fallbackProv, fbErr := provider.FallbackForLocation(loc, prov.Name()); fbErr == nil {
+			if fcErr != nil {
+				fmt.Fprintf(os.Stderr, "warning: provider %s forecast failed (%v); falling back to %s\n", prov.Name(), fcErr, fallbackProv.Name())
+				if c.Bool("forecast") && opts.showHourly {
+					fbFc, fbFErr := fallbackProv.Forecast(ctx, loc, false, ch)
+					fbH, fbHErr := fallbackProv.Forecast(ctx, loc, true, ch)
+					if fbFErr == nil && fbHErr == nil && fbFc != nil {
+						limit := c.Int("hours")
+						if limit <= 0 {
+							limit = 24
+						}
+						periods := fbH.Periods
+						if len(periods) > limit {
+							periods = append([]models.Period(nil), periods[:limit]...)
+						}
+						fbFc.Hourly = periods
+						fc = fbFc
+						fcErr = nil
+					} else if fbFErr != nil {
+						fcErr = fbFErr
+					} else {
+						fcErr = fbHErr
+					}
+				} else if opts.showForecast {
+					if fbFc, fbFErr := fallbackProv.Forecast(ctx, loc, opts.showHourly, ch); fbFErr == nil {
+						fc = fbFc
+						fcErr = nil
+					} else {
+						fcErr = fbFErr
+					}
+				}
+			}
+			if alErr != nil {
+				fmt.Fprintf(os.Stderr, "warning: provider %s alerts failed (%v); falling back to %s\n", prov.Name(), alErr, fallbackProv.Name())
+				if fbAl, fbAErr := fallbackProv.Alerts(ctx, loc, ch); fbAErr == nil {
+					alerts = fbAl
+					alErr = nil
+				} else {
+					alErr = fbAErr
+				}
+			}
+		}
 	}
 
 	if condErr != nil {
 		return fmt.Errorf("weather (%s): %w", prov.Name(), condErr)
 	}
 	if fcErr != nil {
+		if c.Bool("json") {
+			return fmt.Errorf("forecast (%s): %w", prov.Name(), fcErr)
+		}
 		fmt.Fprintf(os.Stderr, "warning: forecast unavailable: %v\n", fcErr)
 	}
 	if alErr != nil {
+		if c.Bool("json") {
+			return fmt.Errorf("alerts (%s): %w", prov.Name(), alErr)
+		}
 		fmt.Fprintf(os.Stderr, "warning: alerts unavailable: %v\n", alErr)
 	}
 
@@ -305,7 +373,7 @@ func runWeather(c *cli.Context, opts weatherOpts) error {
 		}
 	}
 
-	renderErr := output.Render(output.RenderData{
+	renderErr := output.RenderTo(commandWriter(c), output.RenderData{
 		Conditions: cond,
 		Forecast:   fc,
 		Alerts:     alerts,

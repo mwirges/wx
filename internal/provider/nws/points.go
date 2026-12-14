@@ -66,13 +66,19 @@ func (p *Provider) getGridInfo(ctx context.Context, loc location.Location, c *ca
 	if pts.Properties.GridID == "" {
 		return nil, fmt.Errorf("nws: points response missing gridId — location may be outside NWS coverage")
 	}
+	if pts.Properties.ObservationStations == "" {
+		return nil, fmt.Errorf("nws: points response missing observationStations")
+	}
+	if pts.Properties.Forecast == "" {
+		return nil, fmt.Errorf("nws: points response missing forecast URL")
+	}
 
 	// Step 2: fetch nearest observation station
 	var stations stationsResponse
 	if err := p.client.get(ctx, pts.Properties.ObservationStations, &stations); err != nil {
 		return nil, fmt.Errorf("nws: stations lookup: %w", err)
 	}
-	if len(stations.Features) == 0 {
+	if len(stations.Features) == 0 || stations.Features[0].Properties.StationIdentifier == "" {
 		return nil, fmt.Errorf("nws: no observation stations found near location")
 	}
 

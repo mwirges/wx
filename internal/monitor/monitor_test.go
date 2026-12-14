@@ -735,3 +735,55 @@ func TestNew_HourlyConfig(t *testing.T) {
 	}
 }
 
+func TestStaleWeatherAndRadarGenIgnored(t *testing.T) {
+	m := New(testConfig(), testLoc())
+	oldGen := m.weatherGen
+	// Trigger a switch via H, incrementing weatherGen
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("H")})
+	um := updated.(MonitorModel)
+	if um.weatherGen <= oldGen {
+		t.Fatalf("expected weatherGen to advance, got %d <= %d", um.weatherGen, oldGen)
+	}
+
+	// Deliver stale weatherMsg with oldGen -> must be ignored
+	staleTemp := 99.0
+	afterStale, _ := um.Update(weatherMsg{
+		gen:        oldGen,
+		conditions: &models.CurrentConditions{TempC: &staleTemp},
+		fetchedAt:  time.Now(),
+	})
+	if afterStale.(MonitorModel).conditions != nil {
+		t.Fatal("stale weatherMsg overwrote model conditions")
+	}
+
+	// Deliver current gen -> accepted
+	freshTemp := 20.0
+	afterFresh, _ := um.Update(weatherMsg{
+		gen:        um.weatherGen,
+		conditions: &models.CurrentConditions{TempC: &freshTemp},
+		fetchedAt:  time.Now(),
+	})
+	if afterFresh.(MonitorModel).conditions == nil || *afterFresh.(MonitorModel).conditions.TempC != 20.0 {
+		t.Fatal("current weatherMsg was not applied")
+	}
+}
+
+func TestChaseInterceptSetsUSCountryCode(t *testing.T) {
+	m := New(testConfig(), testLoc())
+	m.chaseClusters = []models.StormCluster{
+		{Name: "Kansas Storm", PrimaryHazard: "Tornado Warning", CenterLat: 38.5, CenterLon: -97.5},
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	um := updated.(MonitorModel)
+	if um.loc.CountryCode != "US" {
+		t.Fatalf("chase intercept CountryCode = %q, want US", um.loc.CountryCode)
+	}
+}
+
+func TestEscapePowerShellString(t *testing.T) {
+	got := escapePowerShellString("Alert: $env:USER \"test\" `tick`\nline2")
+	want := "Alert: `$env:USER `\"test`\" ``tick```nline2"
+	if got != want {
+		t.Fatalf("escapePowerShellString = %q, want %q", got, want)
+	}
+}

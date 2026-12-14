@@ -184,3 +184,57 @@ func TestCacheDifferentKeys(t *testing.T) {
 		t.Errorf("key b: got %q, want %q", b.Value, "beta")
 	}
 }
+
+func TestCacheNilSafeAndMode0600(t *testing.T) {
+	var nilCache *Cache
+	var v payload
+	if nilCache.Get("k", &v) {
+		t.Fatal("nil cache Get should return false")
+	}
+	if err := nilCache.Set("k", payload{Value: "x"}, time.Hour); err != nil {
+		t.Fatalf("nil cache Set should return nil, got %v", err)
+	}
+
+	c := newTestCache(t)
+	if err := c.Set("secret", payload{Value: "41.0,-85.0"}, time.Hour); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	info, err := os.Stat(c.keyToPath("secret"))
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("cache file mode = %o, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestCachePruneExpiredAndClear(t *testing.T) {
+	c := newTestCache(t)
+	if err := c.Set("fresh", payload{Value: "keep"}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set("stale", payload{Value: "drop"}, -time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := c.PruneExpired()
+	if err != nil {
+		t.Fatalf("PruneExpired: %v", err)
+	}
+	if removed != 1 {
+		t.Errorf("removed = %d, want 1", removed)
+	}
+	var got payload
+	if !c.Get("fresh", &got) || got.Value != "keep" {
+		t.Errorf("fresh entry missing after PruneExpired")
+	}
+	cleared, err := c.Clear()
+	if err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	if cleared != 1 {
+		t.Errorf("cleared = %d, want 1", cleared)
+	}
+	if c.Get("fresh", &got) {
+		t.Error("expected fresh entry removed after Clear")
+	}
+}

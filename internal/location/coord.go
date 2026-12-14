@@ -78,6 +78,7 @@ func parseCommaCoords(original, raw string) (Location, bool, error) {
 			Lat:         lat,
 			Lon:         lon,
 			DisplayName: formatCoord(lat, lon),
+			CountryCode: inferCountryCode(lat, lon),
 		}, true, nil
 	}
 	// "foo,bar" has no whitespace. "City, ST" and "Paris, France" do.
@@ -149,6 +150,53 @@ func isASCIISpace(r rune) bool {
 	default:
 		return false
 	}
+}
+
+func validLatLon(lat, lon float64) bool {
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lon) || math.IsInf(lon, 0) {
+		return false
+	}
+	return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+}
+
+// IsUSCoords reports whether (lat, lon) lies within the bounding envelopes of
+// the US (CONUS, Alaska, Hawaii) or US territories (PR, USVI, Guam, CNMI, AS).
+func IsUSCoords(lat, lon float64) bool {
+	if !validLatLon(lat, lon) {
+		return false
+	}
+	// CONUS
+	if lat >= 24.3 && lat <= 49.5 && lon >= -125.0 && lon <= -66.8 {
+		return true
+	}
+	// Alaska (including Aleutian Islands crossing 180°)
+	if lat >= 51.0 && lat <= 71.5 && ((lon >= -179.2 && lon <= -129.9) || (lon >= 172.0 && lon <= 180.0)) {
+		return true
+	}
+	// Hawaii
+	if lat >= 18.8 && lat <= 22.3 && lon >= -160.3 && lon <= -154.7 {
+		return true
+	}
+	// Puerto Rico and US Virgin Islands
+	if lat >= 17.6 && lat <= 18.6 && lon >= -68.0 && lon <= -64.5 {
+		return true
+	}
+	// Guam and Northern Mariana Islands
+	if lat >= 13.2 && lat <= 20.6 && lon >= 144.6 && lon <= 146.1 {
+		return true
+	}
+	// American Samoa
+	if lat >= -14.6 && lat <= -11.0 && lon >= -171.1 && lon <= -168.1 {
+		return true
+	}
+	return false
+}
+
+func inferCountryCode(lat, lon float64) string {
+	if IsUSCoords(lat, lon) {
+		return "US"
+	}
+	return ""
 }
 
 func formatCoord(lat, lon float64) string {

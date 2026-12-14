@@ -43,7 +43,7 @@ func RenderNowcastTo(w io.Writer, payload *models.NowcastPayload, opts NowcastOp
 		return fmt.Errorf("no nowcast data")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)

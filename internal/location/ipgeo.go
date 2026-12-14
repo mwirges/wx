@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// ipgeoDo dials ipinfo.io. Production uses http.DefaultClient.
-var ipgeoDo = http.DefaultClient.Do
+// ipgeoDo dials ipinfo.io. Production uses locationHTTPClient.
+var ipgeoDo = locationHTTPClient.Do
 
 type ipInfoResponse struct {
 	IP      string `json:"ip"`
@@ -28,7 +28,7 @@ func resolveByIP(ctx context.Context, c Cacher) (Location, error) {
 	const cacheKey = "ipgeo:v1"
 
 	var loc Location
-	if c.Get(cacheKey, &loc) {
+	if c.Get(cacheKey, &loc) && validLatLon(loc.Lat, loc.Lon) && (loc.Lat != 0 || loc.Lon != 0) {
 		return loc, nil
 	}
 
@@ -60,6 +60,9 @@ func resolveByIP(ctx context.Context, c Cacher) (Location, error) {
 	lon, err := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
 	if err != nil {
 		return Location{}, fmt.Errorf("location: ipgeo: parse lon: %w", err)
+	}
+	if !validLatLon(lat, lon) || (lat == 0 && lon == 0) {
+		return Location{}, fmt.Errorf("location: ipgeo: invalid coordinates (%v, %v)", lat, lon)
 	}
 
 	display := info.City

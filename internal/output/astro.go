@@ -41,7 +41,7 @@ func RenderAstroTo(w io.Writer, payload *models.AstroPayload, opts AstroOptions)
 		return fmt.Errorf("no astronomy data")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)
@@ -238,7 +238,7 @@ func formatTime(t *time.Time) string {
 // AzimuthToCompass converts an azimuth angle (0-360) to a 16-point cardinal compass string.
 func AzimuthToCompass(az float64) string {
 	directions := []string{"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"}
-	idx := int((az + 11.25) / 22.5) % 16
+	idx := int((az+11.25)/22.5) % 16
 	if idx < 0 {
 		idx += 16
 	}

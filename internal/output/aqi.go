@@ -43,7 +43,7 @@ func RenderAQITo(w io.Writer, payload *models.AirQualityPayload, opts AQIOptions
 		return fmt.Errorf("no air quality data")
 	}
 
-	if opts.ForceJSON || (!opts.ForcePretty && !isTTY) {
+	if opts.ForceJSON || (!opts.ForcePretty && !writerIsTTY(w)) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)

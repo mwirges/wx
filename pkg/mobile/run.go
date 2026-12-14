@@ -20,14 +20,20 @@ var testDispatch func(ctx context.Context, argv []string) (string, error)
 // allowed mobile commands. forecast and alerts are root flags; the rest are
 // subcommands. Anything else is rejected before the CLI runs.
 var allowedCommands = map[string]struct{}{
-	"hourly":  {},
-	"nowcast": {},
-	"radar":   {},
-	"spc":     {},
-	"climate": {},
-	"tropics": {},
-	"aqi":     {},
-	"astro":   {},
+	"hourly":   {},
+	"nowcast":  {},
+	"radar":    {},
+	"spc":      {},
+	"climate":  {},
+	"tropics":  {},
+	"aqi":      {},
+	"astro":    {},
+	"outlook":  {},
+	"sounding": {},
+	"briefing": {},
+	"flood":    {},
+	"marine":   {},
+	"window":   {},
 }
 
 // RunJSON runs one allow-listed command and always returns JSON.
@@ -195,7 +201,10 @@ func appendJSON(prefix, rest []string) ([]string, error) {
 		if name, bad := rejectedFlag(arg); bad {
 			return nil, fmt.Errorf("%s is not allowed", name)
 		}
-		if arg == "--json" || arg == "-j" {
+		if isJSON, isFalse := classifyJSONFlag(arg); isJSON {
+			if isFalse {
+				return nil, fmt.Errorf("%s is not allowed", arg)
+			}
 			continue
 		}
 		kept = append(kept, arg)
@@ -203,6 +212,21 @@ func appendJSON(prefix, rest []string) ([]string, error) {
 	out := append([]string{}, prefix...)
 	out = append(out, "--json")
 	return append(out, kept...), nil
+}
+
+func classifyJSONFlag(arg string) (isJSON bool, isFalse bool) {
+	switch {
+	case arg == "--json" || arg == "-j":
+		return true, false
+	case strings.HasPrefix(arg, "--json="):
+		v := strings.TrimPrefix(arg, "--json=")
+		return true, !strings.EqualFold(v, "true") && v != "1"
+	case strings.HasPrefix(arg, "-j="):
+		v := strings.TrimPrefix(arg, "-j=")
+		return true, !strings.EqualFold(v, "true") && v != "1"
+	default:
+		return false, false
+	}
 }
 
 func rejectedFlag(arg string) (string, bool) {

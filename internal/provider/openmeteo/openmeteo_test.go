@@ -3,6 +3,7 @@ package openmeteo_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -53,7 +54,7 @@ func TestCurrentConditions(t *testing.T) {
 		"timezone_abbreviation": "EDT",
 		"current": map[string]any{
 			"time":                 fakeObsTime,
-			"temperature_2m":        18.5,
+			"temperature_2m":       18.5,
 			"relative_humidity_2m": 62.0,
 			"dew_point_2m":         11.0,
 			"apparent_temperature": 17.8,
@@ -139,13 +140,13 @@ func TestDailyForecast(t *testing.T) {
 		"timezone":              "UTC",
 		"timezone_abbreviation": "UTC",
 		"daily": map[string]any{
-			"time":                         []int64{day0, day1},
-			"weather_code":                 []int{0, 61},
+			"time":                          []int64{day0, day1},
+			"weather_code":                  []int{0, 61},
 			"temperature_2m_max":            []float64{22.0, 18.0},
 			"temperature_2m_min":            []float64{12.0, 10.0},
 			"precipitation_probability_max": []float64{5.0, 65.0},
-			"wind_speed_10m_max":             []float64{15.0, 25.0},
-			"wind_direction_10m_dominant":    []float64{180.0, 315.0},
+			"wind_speed_10m_max":            []float64{15.0, 25.0},
+			"wind_direction_10m_dominant":   []float64{180.0, 315.0},
 		},
 	}
 
@@ -196,7 +197,7 @@ func TestHourlyForecast(t *testing.T) {
 		"hourly": map[string]any{
 			"time":                      []int64{t0, t1, t2},
 			"temperature_2m":            []float64{15.0, 16.0, 17.0},
-			"relative_humidity_2m":       []float64{70.0, 65.0, 60.0},
+			"relative_humidity_2m":      []float64{70.0, 65.0, 60.0},
 			"dew_point_2m":              []float64{9.0, 9.5, 9.0},
 			"apparent_temperature":      []float64{14.0, 15.0, 16.0},
 			"precipitation_probability": []float64{10.0, 20.0, 0.0},
@@ -319,3 +320,50 @@ func TestCurrentConditions_Cache(t *testing.T) {
 	}
 }
 
+func TestOpenMeteo_ShortSlicesNoPanic(t *testing.T) {
+	now := time.Now().Unix()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(fmt.Sprintf(`{
+			"timezone":"UTC","timezone_abbreviation":"UTC",
+			"daily":{"time":[%d,%d],"weather_code":[0],"temperature_2m_max":[20.0],"temperature_2m_min":[]},
+			"hourly":{"time":[%d,%d],"temperature_2m":[15.0],"wind_speed_10m":[],"wind_direction_10m":[],"weather_code":[]}
+		}`, now, now+86400, now, now+3600)))
+	}))
+	defer srv.Close()
+
+	p := openmeteo.NewWithBaseURL(srv.URL)
+	loc := location.Location{Lat: 43.7, Lon: -79.4, CountryCode: "CA"}
+	if fc, err := p.Forecast(context.Background(), loc, false, cache.NewNoOp()); err != nil || len(fc.Periods) == 0 {
+		t.Fatalf("daily short slices: fc=%v err=%v", fc, err)
+	}
+	if fc, err := p.Forecast(context.Background(), loc, true, cache.NewNoOp()); err != nil || len(fc.Periods) != 2 {
+		t.Fatalf("hourly short slices: fc=%v err=%v", fc, err)
+	}
+}
+
+func TestOpenMeteo_Retries429ThenSucceeds(t *testing.T) {
+	var attempts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts < 2 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"latitude":43.7,"longitude":-79.4,"current":{"time":1700000000,"temperature_2m":12.5}}`))
+	}))
+	defer srv.Close()
+
+	p := openmeteo.NewWithBaseURL(srv.URL)
+	cond, err := p.CurrentConditions(context.Background(), location.Location{Lat: 43.7, Lon: -79.4, CountryCode: "CA"}, cache.NewNoOp())
+	if err != nil {
+		t.Fatalf("CurrentConditions retry failed: %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("attempts = %d, want 2", attempts)
+	}
+	if cond.TempC == nil || *cond.TempC != 12.5 {
+		t.Fatalf("TempC = %v, want 12.5", cond.TempC)
+	}
+}
