@@ -73,13 +73,7 @@ private func rankedBannerAlerts(_ alerts: [Alert]) -> [RankedBannerAlert] {
 
 private func expiryText(_ raw: String?) -> String? {
     guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
-    let parser = ISO8601DateFormatter()
-    parser.formatOptions = [.withInternetDateTime]
-    if let date = parser.date(from: raw) {
-        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
-    }
-    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = parser.date(from: raw) {
+    if let date = WxDateFormatters.parseISO8601(raw) {
         return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
     return raw

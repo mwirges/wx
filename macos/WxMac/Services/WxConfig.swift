@@ -103,24 +103,64 @@ enum WxConfig {
     }
 
     static func load() -> WxConfigFile {
-        guard let data = try? Data(contentsOf: configURL),
+        guard let data = try? Data(contentsOf: configURL), !data.isEmpty,
               let decoded = try? JSONDecoder().decode(WxConfigFile.self, from: data) else {
             return WxConfigFile(defaultLocation: nil, units: "imperial", provider: nil, notifications: nil, favorites: [], recentLocations: [])
         }
         return decoded
     }
 
+    private static func loadForMutation() throws -> WxConfigFile {
+        guard FileManager.default.fileExists(atPath: configURL.path) else {
+            return WxConfigFile(defaultLocation: nil, units: "imperial", provider: nil, notifications: nil, favorites: [], recentLocations: [])
+        }
+        let data = try Data(contentsOf: configURL)
+        if data.isEmpty {
+            return WxConfigFile(defaultLocation: nil, units: "imperial", provider: nil, notifications: nil, favorites: [], recentLocations: [])
+        }
+        do {
+            return try JSONDecoder().decode(WxConfigFile.self, from: data)
+        } catch {
+            throw WxCLIError.configFailed("Malformed config.json at \(configURL.path); refusing to overwrite.")
+        }
+    }
+
     static func save(_ config: WxConfigFile) {
+        try? saveThrowing(config)
+    }
+
+    static func saveThrowing(_ config: WxConfigFile) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(config) else { return }
+        let data: Data
+        do {
+            data = try encoder.encode(config)
+        } catch {
+            throw WxCLIError.configFailed("Failed to encode config: \(error.localizedDescription)")
+        }
         let dir = configURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? data.write(to: configURL, options: .atomic)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: configURL, options: .atomic)
+        } catch {
+            throw WxCLIError.configFailed("Failed to write config: \(error.localizedDescription)")
+        }
+    }
+
+    private static func applyRecent(_ location: String, to cfg: inout WxConfigFile) {
+        let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        var recents = cfg.recentLocations ?? []
+        recents.removeAll(where: { $0.caseInsensitiveCompare(clean) == .orderedSame })
+        recents.insert(clean, at: 0)
+        if recents.count > 10 {
+            recents = Array(recents.prefix(10))
+        }
+        cfg.recentLocations = recents
     }
 
     static func addFavorite(name: String, value: String) {
-        var cfg = load()
+        guard var cfg = try? loadForMutation() else { return }
         var favs = cfg.favorites ?? []
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanVal = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,7 +176,7 @@ enum WxConfig {
     }
 
     static func removeFavorite(nameOrValue: String) {
-        var cfg = load()
+        guard var cfg = try? loadForMutation() else { return }
         var favs = cfg.favorites ?? []
         favs.removeAll(where: {
             $0.name.caseInsensitiveCompare(nameOrValue) == .orderedSame ||
@@ -149,46 +189,73 @@ enum WxConfig {
     static func addRecent(location: String) {
         let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
-        var cfg = load()
-        var recents = cfg.recentLocations ?? []
-        recents.removeAll(where: { $0.caseInsensitiveCompare(clean) == .orderedSame })
-        recents.insert(clean, at: 0)
-        if recents.count > 10 {
-            recents = Array(recents.prefix(10))
-        }
-        cfg.recentLocations = recents
+        guard var cfg = try? loadForMutation() else { return }
+        applyRecent(clean, to: &cfg)
         save(cfg)
     }
 
     static func clearRecents() {
-        var cfg = load()
+        guard var cfg = try? loadForMutation() else { return }
         cfg.recentLocations = []
         save(cfg)
     }
 
     static func setMenuBarFormat(_ format: String) {
-        var cfg = load()
+        guard var cfg = try? loadForMutation() else { return }
         cfg.menuBarFormat = format
         save(cfg)
     }
 
-    /// Persist default location and units via atomic save
+    /// Persist default location, units, and optional provider via single atomic save without clobbering recents.
     @discardableResult
-    static func persist(location: String?, units: String?, wxBinary: String) throws -> String {
-        var cfg = load()
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            cfg.defaultLocation = location.trimmingCharacters(in: .whitespacesAndNewlines)
-            addRecent(location: cfg.defaultLocation!)
+    static func persist(
+        location: String?,
+        units: String?,
+        provider: String? = nil,
+        wxBinary: String? = nil
+    ) throws -> String {
+        _ = wxBinary
+        var cfg = try loadForMutation()
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                cfg.defaultLocation = clean
+                applyRecent(clean, to: &cfg)
+            }
         }
         if let units, !units.isEmpty {
             cfg.units = units
         }
-        save(cfg)
+        if let provider {
+            let cleanProv = provider.trimmingCharacters(in: .whitespacesAndNewlines)
+            cfg.provider = cleanProv.isEmpty ? nil : cleanProv
+        }
+        try saveThrowing(cfg)
         return "saved"
     }
 
+    static func updateGeneralSettings(
+        defaultLocation: String?,
+        units: String,
+        provider: String?,
+        notifications: Bool
+    ) throws {
+        var cfg = try loadForMutation()
+        if let loc = defaultLocation?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            cfg.defaultLocation = loc.isEmpty ? nil : loc
+        }
+        cfg.units = (units == "metric") ? "metric" : "imperial"
+        if let prov = provider?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            cfg.provider = prov.isEmpty ? nil : prov
+        } else {
+            cfg.provider = nil
+        }
+        cfg.notifications = notifications
+        try saveThrowing(cfg)
+    }
+
     static func updateMCP(_ mutate: (inout WxMCPSettings) -> Void) {
-        var cfg = load()
+        guard var cfg = try? loadForMutation() else { return }
         var mcp = cfg.mcp ?? WxMCPSettings()
         mutate(&mcp)
         cfg.mcp = mcp
@@ -356,5 +423,81 @@ enum WxConfig {
         let rc = url.path.withCString { lstat($0, &st) }
         if rc != 0 { return false }
         return isMode0600(st.st_mode)
+    }
+}
+
+enum WxAlertSeverityFilter: String, CaseIterable, Identifiable, Sendable {
+    case warningsOnly = "warnings"
+    case watchesAndWarnings = "watches"
+    case all = "all"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .warningsOnly: return "Warnings & Extreme/Severe Only"
+        case .watchesAndWarnings: return "Watches, Warnings & Severe"
+        case .all: return "All NWS Alerts & Advisories"
+        }
+    }
+
+    func matches(_ alert: Alert) -> Bool {
+        switch self {
+        case .warningsOnly:
+            return alert.isWarning
+        case .watchesAndWarnings:
+            return alert.isWarning || alert.isWatch
+        case .all:
+            return true
+        }
+    }
+}
+
+enum WxAppPreferences {
+    private static let weatherIntervalKey = "wx.weatherRefreshSeconds"
+    private static let radarIntervalKey = "wx.radarRefreshSeconds"
+    private static let alertFilterKey = "wx.alertSeverityFilter"
+    private static let notifiedAlertsKey = "wx.notifiedAlertIDs"
+
+    static var weatherRefreshSeconds: TimeInterval {
+        get {
+            let val = UserDefaults.standard.double(forKey: weatherIntervalKey)
+            return val > 0 ? val : 5 * 60
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: weatherIntervalKey)
+        }
+    }
+
+    static var radarRefreshSeconds: TimeInterval {
+        get {
+            let val = UserDefaults.standard.double(forKey: radarIntervalKey)
+            return val > 0 ? val : 2 * 60
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: radarIntervalKey)
+        }
+    }
+
+    static var alertSeverityFilter: WxAlertSeverityFilter {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: alertFilterKey),
+                  let parsed = WxAlertSeverityFilter(rawValue: raw) else {
+                return .warningsOnly
+            }
+            return parsed
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: alertFilterKey)
+        }
+    }
+
+    static func loadNotifiedAlertIDs() -> [String] {
+        UserDefaults.standard.stringArray(forKey: notifiedAlertsKey) ?? []
+    }
+
+    static func saveNotifiedAlertIDs(_ ids: [String]) {
+        let pruned = Array(ids.suffix(100))
+        UserDefaults.standard.set(pruned, forKey: notifiedAlertsKey)
     }
 }

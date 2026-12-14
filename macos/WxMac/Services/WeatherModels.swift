@@ -1,6 +1,108 @@
 // JSON DTOs mirroring `wx --json` output only. No weather business logic.
 import Foundation
 
+/// Thread-safe shared date/ISO8601 formatters to avoid repeated allocations on render & parse paths.
+enum WxDateFormatters {
+    private static let lock = NSLock()
+
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoStandard: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let shortTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.timeStyle = .short
+        return f
+    }()
+
+    private static let hourLabelFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "h a"
+        return f
+    }()
+
+    private static let isoDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private static let rowDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEE MM/dd"
+        return f
+    }()
+
+    private static let monthDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d"
+        return f
+    }()
+
+    static func parseISO8601(_ raw: String?) -> Date? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return isoFractional.date(from: trimmed) ?? isoStandard.date(from: trimmed)
+    }
+
+    static func formatShortTime(_ date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return shortTimeFormatter.string(from: date)
+    }
+
+    static func formatIsoShortTime(_ iso: String?) -> String? {
+        guard let date = parseISO8601(iso) else { return nil }
+        return formatShortTime(date)
+    }
+
+    static func formatHourLabel(_ date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return hourLabelFormatter.string(from: date)
+    }
+
+    static func formatRowDate(_ isoDate: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let d = isoDateFormatter.date(from: isoDate) else { return isoDate }
+        return rowDateFormatter.string(from: d).uppercased()
+    }
+
+    static func formatMonthDay(_ iso: String) -> String {
+        guard let d = parseISO8601(iso) else {
+            return String(iso.prefix(10))
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        return monthDayFormatter.string(from: d).uppercased()
+    }
+
+    static func relativeAgeText(from date: Date, now: Date = Date()) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        if seconds < 10 { return "just now" }
+        if seconds < 60 { return "\(seconds)s ago" }
+        let mins = seconds / 60
+        if mins < 60 { return "\(mins)m ago" }
+        let hrs = mins / 60
+        return "\(hrs)h ago"
+    }
+}
+
 struct WxPayload: Decodable, Sendable {
     var conditions: Conditions?
     var forecast: Forecast?
@@ -80,10 +182,7 @@ struct AstronomyDTO: Decodable, Sendable {
     }
 
     private func formatIsoTime(_ iso: String?) -> String? {
-        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+        WxDateFormatters.formatIsoShortTime(iso)
     }
 
     var sunriseFormatted: String? { formatIsoTime(sunrise) }
@@ -399,25 +498,12 @@ struct Period: Decodable, Identifiable, Sendable {
     }
 
     var parsedStartDate: Date? {
-        guard let raw = startTime?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            return nil
-        }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: raw) {
-            return d
-        }
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return iso.date(from: raw)
+        WxDateFormatters.parseISO8601(startTime)
     }
 
     var formattedHourLabel: String {
         guard let date = parsedStartDate else { return name }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "h a"
-        return formatter.string(from: date)
+        return WxDateFormatters.formatHourLabel(date)
     }
 
     func resolvedTemperature(units: String) -> Double? {
@@ -436,7 +522,7 @@ struct Period: Decodable, Identifiable, Sendable {
             return "—"
         }
         let rounded = val.rounded()
-        return String(format: "%.0f°", rounded == 0 ? 0 : rounded)
+        return String(format: "%.0f°", rounded == 0 ? 0.0 : rounded)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -495,7 +581,7 @@ enum MenuBarFormat: String, CaseIterable, Identifiable, Codable, Sendable {
     var displayName: String {
         switch self {
         case .compact: return "Compact (72°)"
-        case .standard: return "Standard (☀️ 72°)"
+        case .standard: return "Standard (Icon + 72°)"
         case .tactical: return "Tactical ([FWA] 72° ↘12mph)"
         }
     }
@@ -542,6 +628,7 @@ struct RadarPayload: Decodable, Sendable {
     var isComposite: Bool?
     var bbox: RadarBBox?
     var center: RadarCenter?
+    var viewportCenter: RadarCenter?
     var frames: [RadarFrame]
     var stations: [String]?
 
@@ -557,6 +644,7 @@ struct RadarPayload: Decodable, Sendable {
         case isComposite = "is_composite"
         case bbox
         case center
+        case viewportCenter = "viewport_center"
         case frames
         case stations
     }
@@ -574,6 +662,7 @@ struct RadarPayload: Decodable, Sendable {
         isComposite = try c.decodeIfPresent(Bool.self, forKey: .isComposite)
         bbox = try c.decodeIfPresent(RadarBBox.self, forKey: .bbox)
         center = try c.decodeIfPresent(RadarCenter.self, forKey: .center)
+        viewportCenter = try c.decodeIfPresent(RadarCenter.self, forKey: .viewportCenter)
         frames = try c.decodeIfPresent([RadarFrame].self, forKey: .frames) ?? []
         stations = try c.decodeIfPresent([String].self, forKey: .stations)
     }
@@ -913,38 +1002,16 @@ struct PrecipIntervalDTO: Decodable, Identifiable, Sendable {
 
     var formattedTime: String {
         guard let startTime else { return "—" }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        var date = formatter.date(from: startTime)
-        if date == nil {
-            formatter.formatOptions = [.withInternetDateTime]
-            date = formatter.date(from: startTime)
+        if let date = WxDateFormatters.parseISO8601(startTime) {
+            return WxDateFormatters.formatShortTime(date)
         }
-        guard let date else {
-            if startTime.contains("T") {
-                let parts = startTime.split(separator: "T")
-                if parts.count > 1 {
-                    return String(parts[1].prefix(5))
-                }
+        if startTime.contains("T") {
+            let parts = startTime.split(separator: "T")
+            if parts.count > 1 {
+                return String(parts[1].prefix(5))
             }
-            return startTime
         }
-        let out = DateFormatter()
-        out.timeStyle = .short
-        return out.string(from: date)
-    }
-
-    var sparkRune: Character {
-        let rate = rateInh ?? 0
-        if rate <= 0.001 { return " " }
-        if rate < 0.03 { return " " }
-        if rate < 0.08 { return "▂" }
-        if rate < 0.15 { return "▃" }
-        if rate < 0.25 { return "▄" }
-        if rate < 0.40 { return "▅" }
-        if rate < 0.60 { return "▆" }
-        if rate < 0.90 { return "▇" }
-        return "█"
+        return startTime
     }
 }
 
@@ -1346,6 +1413,154 @@ struct TropicsReportDTO: Decodable, Sendable {
 struct TropicsPayloadDTO: Decodable, Sendable {
     var location: String?
     var tropics: TropicsReportDTO?
+}
+
+// ── WFO Briefing (AFD & HWO) DTOs ──────────────────────────────────────────
+
+struct BriefingSectionDTO: Decodable, Identifiable, Sendable {
+    var id: String { name }
+    var name: String
+    var body: String
+}
+
+struct AFDReportDTO: Decodable, Sendable {
+    var productId: String
+    var wfo: String
+    var issuingOffice: String?
+    var issuedAt: String
+    var keyMessages: String?
+    var synopsis: String?
+    var shortTerm: String?
+    var longTerm: String?
+    var aviation: String?
+    var spotter: String?
+    var forecaster: String?
+    var sections: [BriefingSectionDTO]?
+    var rawText: String?
+
+    enum CodingKeys: String, CodingKey {
+        case productId = "product_id"
+        case wfo
+        case issuingOffice = "issuing_office"
+        case issuedAt = "issued_at"
+        case keyMessages = "key_messages"
+        case synopsis
+        case shortTerm = "short_term"
+        case longTerm = "long_term"
+        case aviation, spotter, forecaster, sections
+        case rawText = "raw_text"
+    }
+}
+
+struct HWOReportDTO: Decodable, Sendable {
+    var productId: String
+    var wfo: String
+    var issuingOffice: String?
+    var issuedAt: String
+    var day1: String?
+    var days2To7: String?
+    var spotter: String?
+    var noHazards: Bool
+    var sections: [BriefingSectionDTO]?
+    var rawText: String?
+
+    enum CodingKeys: String, CodingKey {
+        case productId = "product_id"
+        case wfo
+        case issuingOffice = "issuing_office"
+        case issuedAt = "issued_at"
+        case day1
+        case days2To7 = "days_2_to_7"
+        case spotter
+        case noHazards = "no_hazards"
+        case sections
+        case rawText = "raw_text"
+    }
+}
+
+struct BriefingPayloadDTO: Decodable, Sendable {
+    var location: String
+    var latitude: Double
+    var longitude: Double
+    var wfo: String
+    var fetchedAt: String
+    var afd: AFDReportDTO?
+    var hwo: HWOReportDTO?
+    var warnings: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case location, latitude, longitude, wfo, afd, hwo, warnings
+        case fetchedAt = "fetched_at"
+    }
+}
+
+// ── Best Outdoor Activity Window DTOs ──────────────────────────────────────
+
+struct OutdoorWindowDTO: Decodable, Identifiable, Sendable {
+    var id: String { "\(startTime)-\(activity)" }
+    var startTime: String
+    var endTime: String
+    var durationMinutes: Int
+    var activity: String
+    var score: Int
+    var rating: String
+    var tempC: Double
+    var tempF: Double
+    var feelsLikeC: Double
+    var feelsLikeF: Double
+    var windKph: Double
+    var windMph: Double
+    var gustKph: Double?
+    var gustMph: Double?
+    var humidityPct: Double?
+    var precipProbability: Double
+    var precipRateMmh: Double
+    var aqi: Int?
+    var uvIndex: Double?
+    var isDaylight: Bool
+    var isGoldenHour: Bool?
+    var summary: String
+    var reasons: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case startTime = "start_time"
+        case endTime = "end_time"
+        case durationMinutes = "duration_minutes"
+        case activity, score, rating
+        case tempC = "temperature_c"
+        case tempF = "temperature_f"
+        case feelsLikeC = "feels_like_c"
+        case feelsLikeF = "feels_like_f"
+        case windKph = "wind_kph"
+        case windMph = "wind_mph"
+        case gustKph = "gust_kph"
+        case gustMph = "gust_mph"
+        case humidityPct = "humidity_pct"
+        case precipProbability = "precip_probability"
+        case precipRateMmh = "precip_rate_mmh"
+        case aqi
+        case uvIndex = "uv_index"
+        case isDaylight = "is_daylight"
+        case isGoldenHour = "is_golden_hour"
+        case summary, reasons
+    }
+}
+
+struct WindowReportDTO: Decodable, Sendable {
+    var location: String
+    var latitude: Double
+    var longitude: Double
+    var activity: String
+    var generatedAt: String
+    var headline: String
+    var bestWindow: OutdoorWindowDTO?
+    var windows: [OutdoorWindowDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case location, latitude, longitude, activity, headline, windows
+        case generatedAt = "generated_at"
+        case bestWindow = "best_window"
+    }
 }
 
 

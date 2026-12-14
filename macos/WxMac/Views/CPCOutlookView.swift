@@ -22,16 +22,16 @@ struct CPCOutlookView: View {
 
                     Spacer()
 
-                    if store.isCPCLoading {
-                        ProgressView().controlSize(.small).tint(WxTheme.snwCyan)
-                    }
-
                     Button {
                         Task { await store.refreshCPC() }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                            Text("Refresh Outlooks")
+                            if store.isCPCLoading {
+                                ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            Text(store.isCPCLoading ? "Refreshing…" : "Refresh Outlooks")
                         }
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(WxGlassTheme.cyan)
@@ -41,6 +41,7 @@ struct CPCOutlookView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(store.isCPCLoading)
+                    .accessibilityLabel("Refresh Outlooks")
                 }
                 .padding(.horizontal, 4)
 
@@ -87,13 +88,18 @@ struct CPCOutlookView: View {
                 // Footer Citation
                 HStack {
                     Text("NOAA CPC · 6–10 DAY & 8–14 DAY NUMERICAL OUTLOOKS · CLIMATE TEST BED")
-                        .font(.system(size: 8, weight: .medium, design: .monospaced))
-                        .foregroundStyle(WxTheme.snwSilver.opacity(0.6))
+                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textMuted)
                     Spacer()
-                    if let fetched = store.cpcPayload?.fetchedAt {
-                        Text("FETCHED · \(fetched.prefix(19))")
-                            .font(.system(size: 8, weight: .medium, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwSilver.opacity(0.6))
+                    if let refreshed = store.lastCPCRefreshed {
+                        Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
+                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textMuted)
+                    } else if let fetched = store.cpcPayload?.fetchedAt,
+                              let d = WxDateFormatters.parseISO8601(fetched) {
+                        Text("UPDATED · \(WxDateFormatters.formatShortTime(d))")
+                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textMuted)
                     }
                 }
                 .padding(.top, 4)
@@ -305,14 +311,7 @@ struct CPCOutlookView: View {
     }
 
     private func formatDate(_ iso: String) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        if let d = formatter.date(from: iso) {
-            let df = DateFormatter()
-            df.dateFormat = "MMM d"
-            return df.string(from: d).uppercased()
-        }
-        return String(iso.prefix(10))
+        WxDateFormatters.formatMonthDay(iso)
     }
 
     // ── 3. Drought Outlook Card ───────────────────────────────────────────────────

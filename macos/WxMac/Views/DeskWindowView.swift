@@ -3,10 +3,6 @@ import SwiftUI
 struct DeskWindowView: View {
     @EnvironmentObject var store: WeatherStore
 
-    private var updatedSubtitle: String? {
-        store.lastRefreshed.map { $0.formatted(date: .omitted, time: .shortened) }
-    }
-
     private var currentRegime: WxAtmosphereRegime {
         WxAtmosphereRegime.resolve(
             conditions: store.payload?.conditions,
@@ -44,6 +40,10 @@ struct DeskWindowView: View {
                                 airQualityCard
 
                                 nowcastCard
+
+                                OutdoorWindowCardView()
+
+                                WFOBriefingCardView()
 
                                 tacticalSignalsCard
 
@@ -112,6 +112,10 @@ struct DeskWindowView: View {
 
                             nowcastCard
 
+                            OutdoorWindowCardView()
+
+                            WFOBriefingCardView()
+
                             tacticalSignalsCard
 
                             if !(store.payload?.forecast?.hourly ?? []).isEmpty {
@@ -141,6 +145,14 @@ struct DeskWindowView: View {
         .onAppear {
             if (store.selectedDeskTab == .dual || store.selectedDeskTab == .radar) && store.radarImage == nil && !store.isRadarLoading {
                 Task { await store.refreshRadar() }
+            }
+            if store.selectedDeskTab == .dual || store.selectedDeskTab == .weather {
+                if store.briefingPayload == nil && !store.isBriefingLoading {
+                    Task { await store.refreshBriefing() }
+                }
+                if store.windowReport == nil && !store.isWindowLoading {
+                    Task { await store.refreshWindow() }
+                }
             }
         }
     }
@@ -286,37 +298,86 @@ struct DeskWindowView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel("Menu Bar and HUD Mode")
             .help("Configure Menu Bar & HUD Popover Mode")
 
+            freshnessPill
+
             Button {
-                Task {
-                    await store.refresh()
-                    await store.refreshCPC()
-                    await store.refreshChase()
-                }
+                Task { await store.refreshActiveSurface() }
             } label: {
                 HStack(spacing: 5) {
-                    if store.isLoading {
+                    if store.isActiveTabRefreshing {
                         ProgressView()
-                            .controlSize(.mini)
+                            .controlSize(.small)
                             .tint(WxGlassTheme.cyan)
                     } else {
-                        Circle()
-                            .fill(WxGlassTheme.nominalGreen)
-                            .frame(width: 5.5, height: 5.5)
-                            .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 2)
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(WxGlassTheme.cyan)
                     }
-                    Text(updatedSubtitle ?? "SYNC")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(WxGlassTheme.textSecondary)
+                    Text(store.isActiveTabRefreshing ? "Refreshing" : "Refresh")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+                .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
             }
             .buttonStyle(.plain)
-            .disabled(store.isLoading)
-            .help("Refresh Sensor Telemetry (⌘R)")
+            .disabled(store.isActiveTabRefreshing)
+            .accessibilityIdentifier("wx.refresh")
+            .accessibilityLabel("Refresh")
+            .help("Refresh Active Telemetry (⌘R)")
+        }
+    }
+
+    @ViewBuilder
+    private var freshnessPill: some View {
+        TimelineView(.periodic(from: .now, by: 15.0)) { timeline in
+            let last = store.activeTabLastRefreshed
+            let hasError = (store.activeTabErrorMessage != nil)
+            let age = last.map { timeline.date.timeIntervalSince($0) }
+            let isStale = (age == nil) || ((age ?? 0) >= 15 * 60)
+            let dotColor: Color = hasError
+                ? WxGlassTheme.conditionRed
+                : (isStale ? WxGlassTheme.amber : WxGlassTheme.nominalGreen)
+            let labelText: String = {
+                if hasError && last == nil {
+                    return "Fault"
+                }
+                guard let last else { return "Pending" }
+                return WxDateFormatters.relativeAgeText(from: last, now: timeline.date)
+            }()
+            let tooltip: String = {
+                if let err = store.activeTabErrorMessage {
+                    if let last {
+                        return "Error: \(err) · Last updated \(WxDateFormatters.formatShortTime(last))"
+                    }
+                    return "Error: \(err)"
+                }
+                if let last {
+                    return "Updated at \(WxDateFormatters.formatShortTime(last))"
+                }
+                return "Awaiting initial telemetry"
+            }()
+
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: dotColor.opacity(0.8), radius: 2.5)
+                Text(labelText)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(hasError ? WxGlassTheme.conditionRed : WxGlassTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8.5)
+            .padding(.vertical, 5)
+            .wxFrostedCapsule(accent: dotColor)
+            .help(tooltip)
+            .accessibilityIdentifier("wx.freshness")
+            .accessibilityLabel("Telemetry freshness: \(labelText)")
         }
     }
 
@@ -394,6 +455,14 @@ struct DeskWindowView: View {
         let isSelected = (store.selectedDeskTab == tab)
         return Button {
             store.selectedDeskTab = tab
+            if (tab == .dual || tab == .weather) {
+                if store.briefingPayload == nil && !store.isBriefingLoading {
+                    Task { await store.refreshBriefing() }
+                }
+                if store.windowReport == nil && !store.isWindowLoading {
+                    Task { await store.refreshWindow() }
+                }
+            }
             if (tab == .dual || tab == .radar) && store.radarImage == nil && !store.isRadarLoading {
                 Task { await store.refreshRadar() }
             }
@@ -403,8 +472,13 @@ struct DeskWindowView: View {
             if tab == .chase && store.chasePayload == nil && !store.isChaseLoading {
                 Task { await store.refreshChase() }
             }
-            if tab == .climate && store.historyPayload == nil && !store.isHistoryLoading {
-                Task { await store.refreshHistory() }
+            if tab == .climate {
+                if store.historyPayload == nil && !store.isHistoryLoading {
+                    Task { await store.refreshHistory() }
+                }
+                if store.climatePayload == nil && !store.isClimateLoading {
+                    Task { await store.refreshClimate() }
+                }
             }
             if tab == .tropics && store.tropicsPayload == nil && !store.isTropicsLoading {
                 Task { await store.refreshTropics() }
@@ -434,6 +508,9 @@ struct DeskWindowView: View {
             .foregroundStyle(isSelected ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("wx.tab.\(label.lowercased())")
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Sub-Cards
@@ -542,6 +619,23 @@ struct DeskWindowView: View {
     private var nowcastCard: some View {
         if let nc = store.nowcastPayload?.nowcast ?? store.payload?.conditions?.nowcast ?? store.payload?.nowcast {
             NowcastCardView(nowcast: nc)
+        } else if let err = store.nowcastErrorMessage {
+            WxGlassCard(title: "Precipitation Nowcast", tag: "FAULT", accent: WxGlassTheme.conditionRed) {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(WxGlassTheme.conditionRed)
+                    Text(err)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(WxGlassTheme.conditionRed)
+                    Spacer()
+                    Button("Retry") {
+                        Task { await store.refreshNowcast() }
+                    }
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(WxGlassTheme.cyan)
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 }

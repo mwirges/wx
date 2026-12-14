@@ -53,6 +53,7 @@ final class MCPServerSupervisor: ObservableObject {
     private var restartAttempt = 0
     private var childStartedAt: Date?
     private var restartTask: Task<Void, Never>?
+    private var lifecycleTask: Task<Void, Never>?
     private var generation = 0
     private var stderrTail = ""
     private var redactionSecret = ""
@@ -97,10 +98,17 @@ final class MCPServerSupervisor: ObservableObject {
         }
         if !on {
             wantsRun = false
-            stopOwnedChild()
+            generation &+= 1
+            let gen = generation
+            let owned = detachOwnedChild()
             phase = .stopped
             statusDetail = "Stopped"
             stopIntentional = false
+            lifecycleTask?.cancel()
+            lifecycleTask = Task.detached(priority: .utility) {
+                await Self.stopChildAsync(pid: owned.pid, exe: owned.exe, proc: owned.proc)
+                _ = gen
+            }
             return
         }
         wantsRun = true
@@ -114,14 +122,25 @@ final class MCPServerSupervisor: ObservableObject {
             return
         }
         guard wantsRun else { return }
-        stopOwnedChild()
+        generation &+= 1
+        let gen = generation
+        let owned = detachOwnedChild()
         stopIntentional = false
-        beginStart(resetBudget: true)
+        lifecycleTask?.cancel()
+        lifecycleTask = Task { @MainActor [weak self] in
+            await Task.detached(priority: .utility) {
+                await Self.stopChildAsync(pid: owned.pid, exe: owned.exe, proc: owned.proc)
+            }.value
+            guard let self, self.generation == gen, self.wantsRun else { return }
+            self.beginStart(resetBudget: true)
+        }
     }
 
     func stopForQuit() {
         wantsRun = false
-        stopOwnedChild()
+        lifecycleTask?.cancel()
+        lifecycleTask = nil
+        stopOwnedChildSync()
         phase = .stopped
         statusDetail = "Stopped"
     }
@@ -142,35 +161,43 @@ final class MCPServerSupervisor: ObservableObject {
             statusDetail = "Running on 127.0.0.1:\(port)"
             return
         }
-        switch existingChild() {
-        case .refuse(let message):
-            phase = .error
-            statusDetail = message
-            return
-        case .recycle(let pid, let exe):
-            _ = signalVerified(pid: pid, exe: exe)
-            waitUntilDead(pid)
-        case .adopt(let pid, let exe):
-            spawnedPID = pid
-            serveBinary = exe
-            phase = .running
-            statusDetail = "Running on 127.0.0.1:\(port)"
-            return
-        case .none:
-            break
-        }
-        guard let binary = locateServeBinary() else {
-            phase = .error
-            statusDetail = "Embedded wx-cli was not found. Rebuild with make mac-build."
-            return
-        }
         generation &+= 1
         let gen = generation
-        do {
-            try spawn(binary: binary, generation: gen)
-        } catch {
-            phase = .error
-            statusDetail = error.localizedDescription
+        let pidURL = WxConfig.configURL.deletingLastPathComponent().appendingPathComponent("mcp.pid")
+        let me = ProcessInfo.processInfo.processIdentifier
+        lifecycleTask?.cancel()
+        lifecycleTask = Task { @MainActor [weak self] in
+            let existing = await Task.detached(priority: .utility) {
+                await Self.inspectAndPrepareExisting(pidURL: pidURL, me: me)
+            }.value
+            guard let self, self.generation == gen, self.wantsRun, !self.stopIntentional else { return }
+
+            switch existing {
+            case .refuse(let message):
+                self.phase = .error
+                self.statusDetail = message
+                return
+            case .adopt(let pid, let exe):
+                self.spawnedPID = pid
+                self.serveBinary = exe
+                self.phase = .running
+                self.statusDetail = "Running on 127.0.0.1:\(self.port)"
+                return
+            case .recycle, .none:
+                break
+            }
+
+            guard let binary = self.locateServeBinary() else {
+                self.phase = .error
+                self.statusDetail = "Embedded wx-cli was not found. Rebuild with make mac-build."
+                return
+            }
+            do {
+                try self.spawn(binary: binary, generation: gen)
+            } catch {
+                self.phase = .error
+                self.statusDetail = error.localizedDescription
+            }
         }
     }
 
@@ -252,11 +279,10 @@ final class MCPServerSupervisor: ObservableObject {
         }
     }
 
-    private func stopOwnedChild() {
+    private func detachOwnedChild() -> (pid: Int32, exe: String, proc: Process?) {
         restartTask?.cancel()
         restartTask = nil
         stopIntentional = true
-        generation &+= 1
         let pid = spawnedPID
         let exe = serveBinary
         let proc = process
@@ -264,14 +290,17 @@ final class MCPServerSupervisor: ObservableObject {
         process = nil
         closeStdin()
         clearDrains()
-        if pid > 1 {
-            _ = signalVerified(pid: pid, exe: exe)
-            waitUntilDead(pid)
+        return (pid, exe, proc)
+    }
+
+    private func stopOwnedChildSync() {
+        generation &+= 1
+        let owned = detachOwnedChild()
+        if owned.pid > 1 {
+            _ = Self.signalVerifiedSync(pid: owned.pid, exe: owned.exe)
+            Self.waitUntilDeadSync(owned.pid)
         }
-        // Stdin is already closed, so a verified child exits even when the
-        // signal was refused. Do not call Process.terminate (that signals
-        // without a fresh check) and do not block quit forever.
-        if let proc {
+        if let proc = owned.proc {
             let deadline = Date().addingTimeInterval(2)
             while proc.isRunning && Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.05)
@@ -279,10 +308,32 @@ final class MCPServerSupervisor: ObservableObject {
         }
     }
 
+    nonisolated private static func stopChildAsync(pid: Int32, exe: String, proc: Process?) async {
+        if pid > 1 {
+            _ = await signalVerifiedAsync(pid: pid, exe: exe)
+            await waitUntilDeadAsync(pid)
+        }
+        if let proc {
+            let deadline = Date().addingTimeInterval(2)
+            while proc.isRunning && Date() < deadline {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+    }
+
+    nonisolated private static func inspectAndPrepareExisting(pidURL: URL, me: Int32) async -> Existing {
+        let state = existingChild(pidURL: pidURL, me: me)
+        if case .recycle(let pid, let exe) = state {
+            _ = await signalVerifiedAsync(pid: pid, exe: exe)
+            await waitUntilDeadAsync(pid)
+        }
+        return state
+    }
+
     /// Signals one pid after a fresh wx-cli mcp serve check. Returns false
     /// without calling kill when the check fails. Never uses pid <= 1.
     @discardableResult
-    private func signalVerified(pid: Int32, exe: String) -> Bool {
+    nonisolated private static func signalVerifiedSync(pid: Int32, exe: String) -> Bool {
         guard pid > 1 else { return false }
         guard verify(pid: pid, expectedExe: exe) else { return false }
         guard kill(pid, SIGTERM) == 0 else { return false }
@@ -296,18 +347,38 @@ final class MCPServerSupervisor: ObservableObject {
         }
         guard pid > 1, verify(pid: pid, expectedExe: exe) else { return false }
         _ = kill(pid, SIGKILL)
-        waitUntilDead(pid)
+        waitUntilDeadSync(pid)
         reap(pid)
         return true
     }
 
-    private func reap(_ pid: Int32) {
+    @discardableResult
+    nonisolated private static func signalVerifiedAsync(pid: Int32, exe: String) async -> Bool {
+        guard pid > 1 else { return false }
+        guard verify(pid: pid, expectedExe: exe) else { return false }
+        guard kill(pid, SIGTERM) == 0 else { return false }
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            if !processAlive(pid) {
+                reap(pid)
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard pid > 1, verify(pid: pid, expectedExe: exe) else { return false }
+        _ = kill(pid, SIGKILL)
+        await waitUntilDeadAsync(pid)
+        reap(pid)
+        return true
+    }
+
+    nonisolated private static func reap(_ pid: Int32) {
         guard pid > 1 else { return }
         var status: Int32 = 0
         _ = waitpid(pid, &status, WNOHANG)
     }
 
-    private func waitUntilDead(_ pid: Int32) {
+    nonisolated private static func waitUntilDeadSync(_ pid: Int32) {
         guard pid > 1 else { return }
         let deadline = Date().addingTimeInterval(2)
         while Date() < deadline && processAlive(pid) {
@@ -316,7 +387,16 @@ final class MCPServerSupervisor: ObservableObject {
         reap(pid)
     }
 
-    private func verify(pid: Int32, expectedExe: String) -> Bool {
+    nonisolated private static func waitUntilDeadAsync(_ pid: Int32) async {
+        guard pid > 1 else { return }
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline && processAlive(pid) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        reap(pid)
+    }
+
+    nonisolated private static func verify(pid: Int32, expectedExe: String) -> Bool {
         guard pid > 1, isWXBinary(expectedExe) else { return false }
         guard let observed = procPath(pid), pathsMatch(observed, expectedExe), isWXBinary(observed) else {
             return false
@@ -327,9 +407,8 @@ final class MCPServerSupervisor: ObservableObject {
         return true
     }
 
-    private func existingChild() -> Existing {
-        let url = WxConfig.configURL.deletingLastPathComponent().appendingPathComponent("mcp.pid")
-        guard let data = try? Data(contentsOf: url),
+    nonisolated private static func existingChild(pidURL: URL, me: Int32) -> Existing {
+        guard let data = try? Data(contentsOf: pidURL),
               let rec = try? JSONDecoder().decode(PIDFile.self, from: data),
               rec.pid > 1 else {
             return .none
@@ -342,7 +421,6 @@ final class MCPServerSupervisor: ObservableObject {
             return .none
         }
         if let parent = parentPID(rec.args) {
-            let me = ProcessInfo.processInfo.processIdentifier
             if parent == me {
                 return .adopt(pid: pid, exe: exe)
             }
@@ -354,7 +432,7 @@ final class MCPServerSupervisor: ObservableObject {
         return .refuse("wx mcp serve is already running (pid \(pid)). Refusing to start a second listener.")
     }
 
-    private func parentPID(_ args: [String]) -> Int32? {
+    nonisolated private static func parentPID(_ args: [String]) -> Int32? {
         guard let index = args.firstIndex(of: "--parent-pid"), index + 1 < args.count else {
             return nil
         }

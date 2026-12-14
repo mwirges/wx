@@ -31,8 +31,10 @@ struct TropicsView: View {
 
                     Spacer()
 
-                    if store.isTropicsLoading {
-                        ProgressView().controlSize(.small).tint(WxTheme.snwCyan)
+                    if let refreshed = store.lastTropicsRefreshed {
+                        Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textMuted)
                     }
 
                     Button {
@@ -41,8 +43,12 @@ struct TropicsView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                            Text("Scan Basins")
+                            if store.isTropicsLoading {
+                                ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            Text(store.isTropicsLoading ? "Scanning…" : "Scan Basins")
                         }
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(WxGlassTheme.cyan)
@@ -52,6 +58,7 @@ struct TropicsView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(store.isTropicsLoading)
+                    .accessibilityLabel("Scan Basins")
                 }
                 .padding(.horizontal, 4)
 
@@ -315,11 +322,7 @@ struct TropicalStormCard: View {
                         }
 
                         Button {
-                            let coord = String(format: "%.4f,%.4f", storm.latitude, storm.longitude)
-                            store.selectLocation(coord)
-                            store.selectedDeskTab = .radar
-                            store.selectedRadarRadius = 250
-                            Task { await store.refreshRadar() }
+                            store.jumpToRadar(latitude: storm.latitude, longitude: storm.longitude)
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "scope")

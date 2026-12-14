@@ -5,6 +5,7 @@ struct LocationBarView: View {
     @EnvironmentObject var store: WeatherStore
     var isHUD: Bool = false
     var onSubmit: (() -> Void)? = nil
+    @FocusState private var isSearchFocused: Bool
 
     private var isCurrentFavorite: Bool {
         store.isFavorite(store.locationInput)
@@ -18,7 +19,9 @@ struct LocationBarView: View {
 
             TextField(isHUD ? "Zip / City, ST" : "Zip or City, ST", text: $store.locationInput)
                 .textFieldStyle(.plain)
+                .focused($isSearchFocused)
                 .accessibilityIdentifier("wx.location")
+                .accessibilityLabel("Location search")
                 .font(.system(size: isHUD ? 11.5 : 12, weight: .medium, design: .rounded))
                 .foregroundStyle(WxGlassTheme.textPrimary)
                 .onSubmit {
@@ -38,6 +41,7 @@ struct LocationBarView: View {
                         .foregroundStyle(WxGlassTheme.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
                 .help("Clear search")
             }
 
@@ -50,6 +54,7 @@ struct LocationBarView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.locationInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel(isCurrentFavorite ? "Remove from Favorites" : "Add to Favorites")
             .help(isCurrentFavorite ? "Remove from Favorites" : "Add current location to Favorites")
 
             Button {
@@ -75,6 +80,9 @@ struct LocationBarView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, isHUD ? 5.5 : 6.5)
         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+        .onReceive(NotificationCenter.default.publisher(for: .wxFocusLocationSearch)) { _ in
+            isSearchFocused = true
+        }
     }
 }
 
@@ -136,6 +144,7 @@ struct LocationsDropdownMenu: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .accessibilityIdentifier("wx.locations-menu")
+        .accessibilityLabel("Favorite and Recent Locations")
         .help("Favorite and Recent Locations")
     }
 }
@@ -184,7 +193,7 @@ struct FavoritesQuickBarView: View {
                             Button("Set as Default Location") {
                                 Task {
                                     store.locationInput = fav.value
-                                    await store.applyLocationAndUnits()
+                                    await store.applyLocationAndUnits(persistDefaultLocation: true)
                                 }
                             }
                             Divider()

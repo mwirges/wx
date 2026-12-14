@@ -96,8 +96,12 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     private var locationCompletion: ((Result<String, Error>) -> Void)?
     private var awaitingAuthorization = false
     private let uiTestAuthInjected: Bool
+    private let requestTimeoutSeconds: TimeInterval
+    private var timeoutTask: Task<Void, Never>?
+    private var requestGeneration: UInt64 = 0
 
-    override init() {
+    init(requestTimeoutSeconds: TimeInterval = 10.0) {
+        self.requestTimeoutSeconds = requestTimeoutSeconds
         let injected = Self.injectedStatus()
         self.uiTestAuthInjected = injected != nil
         self.authorizationStatus = injected ?? manager.authorizationStatus
@@ -110,11 +114,18 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     deinit {
+        timeoutTask?.cancel()
         let raw = Unmanaged.passUnretained(self).toOpaque()
         CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(), raw)
     }
 
+    static func formatCoordinates(_ coordinate: CLLocationCoordinate2D) -> String {
+        String(format: "%.4f,%.4f", coordinate.latitude, coordinate.longitude)
+    }
+
     func requestLocation(completion: @escaping (Result<String, Error>) -> Void) {
+        cancelPendingRequest()
+        requestGeneration &+= 1
         self.locationCompletion = completion
         self.errorMessage = nil
 
@@ -143,6 +154,22 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
         beginHardwareRequest()
     }
 
+    func cancelPendingRequest() {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        manager.stopUpdatingLocation()
+    }
+
+    /// Exercises the production hardware timeout path in unit tests without needing host TCC grants.
+    func simulateAuthorizedHardwareWaitForTesting(completion: @escaping (Result<String, Error>) -> Void) {
+        cancelPendingRequest()
+        requestGeneration &+= 1
+        self.locationCompletion = completion
+        self.errorMessage = nil
+        self.isLocating = true
+        startTimeoutTimer()
+    }
+
     // MARK: - CLLocationManagerDelegate
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -158,7 +185,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
         guard let location = locations.last else { return }
         Task { @MainActor in
             guard !self.uiTestAuthInjected else { return }
-            self.reverseGeocode(location)
+            self.handleCoordinateFix(location)
         }
     }
 
@@ -217,6 +244,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
 
     private func beginHardwareRequest() {
         isLocating = true
+        startTimeoutTimer()
         if uiTestAuthInjected {
             if let code = Self.injectedFailCode() {
                 // Same shape CoreLocation puts in localizedDescription. The UI must not show it.
@@ -230,14 +258,32 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
                 return
             }
             // Fixed coordinate so a granted-auth tap resolves without the host's TCC decision.
-            // The place name still comes from the production reverse-geocode path.
-            reverseGeocode(CLLocation(latitude: 41.0706, longitude: -84.9739))
+            handleCoordinateFix(CLLocation(latitude: 41.0706, longitude: -84.9739))
             return
         }
         manager.requestLocation()
     }
 
+    private func startTimeoutTimer() {
+        timeoutTask?.cancel()
+        let gen = requestGeneration
+        let timeoutNs = UInt64(max(0.05, requestTimeoutSeconds) * 1_000_000_000)
+        timeoutTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: timeoutNs)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.requestGeneration == gen, self.locationCompletion != nil else {
+                return
+            }
+            self.cancelPendingRequest()
+            self.fail(.locationUnknown)
+        }
+    }
+
     private func fail(_ error: LocationManagerError) {
+        cancelPendingRequest()
         isLocating = false
         awaitingAuthorization = false
         let message = LocationManagerError.message(for: error)
@@ -248,6 +294,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     private func handleFailure(_ error: Error) {
+        cancelPendingRequest()
         isLocating = false
         awaitingAuthorization = false
         let mapped = LocationManagerError.mapped(error)
@@ -257,39 +304,17 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
         completion?(.failure(mapped))
     }
 
-    private func reverseGeocode(_ location: CLLocation) {
-        let fallback = String(format: "%.4f,%.4f", location.coordinate.latitude, location.coordinate.longitude)
-        let geocoder = CLGeocoder()
-        if uiTestAuthInjected {
-            // Don't hang the suite if the geocoder never calls back. Production has no timeout.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
-                guard self.locationCompletion != nil else { return }
-                geocoder.cancelGeocode()
-                self.finishResolved(fallback)
-            }
-        }
-        geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                var resolved = ""
-                if let p = placemarks?.first {
-                    if let locality = p.locality, let admin = p.administrativeArea {
-                        resolved = "\(locality), \(admin)"
-                    } else if let name = p.name {
-                        resolved = name
-                    }
-                }
-                if resolved.isEmpty {
-                    resolved = fallback
-                }
-                self.finishResolved(resolved)
-            }
-        }
+    /// Pass resolved GPS coordinates (`lat,lon`) directly without discarding precision via reverse-geocoding.
+    /// Go's `location.Resolve` infers `CountryCode: "US"` for US/territory coordinates.
+    func handleCoordinateFix(_ location: CLLocation) {
+        guard locationCompletion != nil else { return }
+        let coords = Self.formatCoordinates(location.coordinate)
+        finishResolved(coords)
     }
 
     private func finishResolved(_ resolved: String) {
         guard locationCompletion != nil else { return }
+        cancelPendingRequest()
         isLocating = false
         let completion = locationCompletion
         locationCompletion = nil

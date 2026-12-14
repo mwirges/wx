@@ -27,7 +27,11 @@ enum RadarExportService {
         panel.canCreateDirectories = true
 
         if panel.runModal() == .OK, let url = panel.url {
-            try? pngData.write(to: url)
+            do {
+                try pngData.write(to: url, options: .atomic)
+            } catch {
+                presentExportError(error)
+            }
         }
     }
 
@@ -87,8 +91,21 @@ enum RadarExportService {
         panel.canCreateDirectories = true
 
         if panel.runModal() == .OK, let url = panel.url {
-            try? gifData.write(to: url)
+            do {
+                try gifData.write(to: url, options: .atomic)
+            } catch {
+                presentExportError(error)
+            }
         }
+    }
+
+    private static func presentExportError(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Export Failed"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     private static func sanitizeFilename(_ name: String, ext: String) -> String {

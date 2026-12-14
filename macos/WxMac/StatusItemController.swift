@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSMenuItemValidation {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var statusMenu: NSMenu?
@@ -311,13 +311,15 @@ final class StatusItemController: NSObject {
 
     @objc private func refreshAllTelemetry(_ sender: Any?) {
         Task {
-            await store.refresh()
-            await store.refreshCPC()
-            await store.refreshChase()
-            if !store.favorites.isEmpty {
-                await store.refreshGrid()
-            }
+            await store.refreshActiveSurface()
         }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(refreshAllTelemetry(_:)) {
+            return !store.isActiveTabRefreshing
+        }
+        return true
     }
 
     @objc private func openDesk(_ sender: Any?) {

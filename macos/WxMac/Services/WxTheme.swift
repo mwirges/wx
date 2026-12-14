@@ -165,7 +165,6 @@ enum WxTheme {
     static let border = snwCyan.opacity(0.32)
     static let corner: CGFloat = WxGlassTheme.cardRadius(for: .enterpriseGlass)
     static let nestedCorner: CGFloat = WxGlassTheme.nestedRadius(for: .enterpriseGlass)
-    static let popoverSize = CGSize(width: 380, height: 460)
 
     static func popoverSize(for format: MenuBarFormat) -> CGSize {
         switch format {
@@ -600,40 +599,7 @@ struct WxSolarOrbitGraph: View {
     }
 }
 
-// MARK: - ScrollView Bottom Dock Fade Clearance (Zero Text Bleed Behind Floating Dock)
-
-struct WxDockScrollClearanceModifier: ViewModifier {
-    var dockTopFromBottom: CGFloat = 74
-    var fadeBandHeight: CGFloat = 34
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaPadding(.bottom, dockTopFromBottom + fadeBandHeight + 12)
-            .mask {
-                GeometryReader { geo in
-                    let h = max(1, geo.size.height)
-                    let clearStop = max(0, min(1, (h - (dockTopFromBottom + 6)) / h))
-                    let opaqueStop = max(0, min(clearStop, (h - (dockTopFromBottom + 6 + fadeBandHeight)) / h))
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: opaqueStop),
-                            .init(color: .clear, location: clearStop),
-                            .init(color: .clear, location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
-            }
-    }
-}
-
 extension View {
-    func wxDockScrollClearance(dockTopFromBottom: CGFloat = 74, fadeBandHeight: CGFloat = 34) -> some View {
-        modifier(WxDockScrollClearanceModifier(dockTopFromBottom: dockTopFromBottom, fadeBandHeight: fadeBandHeight))
-    }
-
     func wxFrostedCapsule(accent: Color = WxGlassTheme.cyan, active: Bool = false) -> some View {
         self
             .background {
@@ -648,113 +614,6 @@ extension View {
                     lineWidth: active ? 1.1 : 0.8
                 )
             )
-    }
-}
-
-// MARK: - Floating Capsule + Circular Config Orb Dock (iOS & iPadOS)
-
-struct WxFloatingTabItem: Identifiable, Equatable, Sendable {
-    let id: String
-    let symbol: String
-}
-
-struct WxFloatingTabDock: View {
-    let primaryTabs: [WxFloatingTabItem]
-    var orbTab: WxFloatingTabItem = WxFloatingTabItem(id: "Config", symbol: "slider.horizontal.3")
-    @Binding var selection: String
-
-    @ScaledMetric(relativeTo: .caption2) private var iconSize: CGFloat = 15.5
-    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 10.0
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            dockContent(compact: false)
-            dockContent(compact: true)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tabbar.custom")
-    }
-
-    private func dockContent(compact: Bool) -> some View {
-        let orbSide: CGFloat = compact ? 46 : 52
-        return HStack(spacing: compact ? 6 : 8) {
-            HStack(spacing: compact ? 1 : 2) {
-                ForEach(primaryTabs) { tab in
-                    dockButton(tab, isOrb: false, compact: compact)
-                }
-            }
-            .padding(.vertical, compact ? 4 : 5)
-            .padding(.horizontal, compact ? 4 : 5)
-            .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(Color(red: 0.05, green: 0.10, blue: 0.20).opacity(0.68))
-                }
-            }
-            .overlay(
-                Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.42), radius: 18, y: 8)
-
-            dockButton(orbTab, isOrb: true, compact: compact)
-                .frame(width: orbSide, height: orbSide)
-                .background {
-                    ZStack {
-                        Circle().fill(.ultraThinMaterial)
-                        Circle().fill(Color(red: 0.05, green: 0.10, blue: 0.20).opacity(0.68))
-                    }
-                }
-                .overlay(
-                    Circle().strokeBorder(
-                        selection == orbTab.id ? WxGlassTheme.cyan : Color.white.opacity(0.22),
-                        lineWidth: 1
-                    )
-                )
-                .shadow(color: Color.black.opacity(0.42), radius: 18, y: 8)
-        }
-        .padding(.horizontal, compact ? 8 : 12)
-        .padding(.bottom, 6)
-    }
-
-    @ViewBuilder
-    private func dockButton(_ tab: WxFloatingTabItem, isOrb: Bool, compact: Bool) -> some View {
-        let isSelected = (selection == tab.id)
-        Button {
-            selection = tab.id
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: tab.symbol)
-                    .font(.system(size: min(iconSize, compact ? 15 : 17), weight: .semibold))
-                Text(tab.id)
-                    .font(.system(size: min(labelSize, compact ? 9.5 : 11.5), weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-            }
-            .padding(.horizontal, isOrb ? 2 : (compact ? 1 : 4))
-            .frame(minWidth: isOrb ? nil : (compact ? 42 : 50), maxWidth: isOrb ? nil : .infinity, minHeight: 44)
-            .foregroundStyle(isSelected ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)
-            .background {
-                if isSelected && !isOrb {
-                    Capsule()
-                        .fill(WxGlassTheme.cyan.opacity(0.22))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8))
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if isSelected {
-                    Capsule()
-                        .fill(WxGlassTheme.cyan)
-                        .frame(height: 2)
-                        .padding(.horizontal, isOrb ? 12 : 10)
-                        .padding(.bottom, 3)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("tab.\(tab.id)")
-        .accessibilityLabel(tab.id)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

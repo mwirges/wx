@@ -1,8 +1,8 @@
 import Foundation
 
-enum WxCLIError: LocalizedError {
+enum WxCLIError: LocalizedError, Equatable {
     case binaryMissing
-    case timeout
+    case timeout(TimeInterval)
     case failed(status: Int32, stderr: String)
     case decode(String)
     case configFailed(String)
@@ -11,8 +11,8 @@ enum WxCLIError: LocalizedError {
         switch self {
         case .binaryMissing:
             return "wx CLI binary not found. Build the project (`make build` or `make mac-build`) or ensure `wx` is installed on PATH."
-        case .timeout:
-            return "wx timed out after 35s."
+        case .timeout(let seconds):
+            return "wx timed out after \(Int(max(1, seconds.rounded())))s."
         case .failed(let status, let stderr):
             let trimmed = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? "wx exited with status \(status)." : trimmed
@@ -21,6 +21,44 @@ enum WxCLIError: LocalizedError {
         case .configFailed(let msg):
             return msg
         }
+    }
+}
+
+/// Lock-protected cancellation handle so cancelling a Swift Task terminates its child `Process`.
+final class WxProcessToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    func attach(_ proc: Process) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelled {
+            throw CancellationError()
+        }
+        process = proc
+    }
+
+    func detach() {
+        lock.lock()
+        defer { lock.unlock() }
+        process = nil
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let proc = process
+        lock.unlock()
+        if let proc, proc.isRunning {
+            proc.terminate()
+        }
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
     }
 }
 
@@ -96,7 +134,8 @@ enum WxCLI {
     private static func runProcess(
         binary: String,
         args: [String],
-        timeoutSeconds: TimeInterval
+        timeoutSeconds: TimeInterval,
+        token: WxProcessToken? = nil
     ) throws -> ProcessResult {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binary)
@@ -106,12 +145,21 @@ enum WxCLI {
         proc.standardOutput = outPipe
         proc.standardError = errPipe
 
+        try token?.attach(proc)
+        defer { token?.detach() }
+
+        let stateLock = NSLock()
         var timedOut = false
         let timer = DispatchSource.makeTimerSource(queue: .global())
         timer.schedule(deadline: .now() + timeoutSeconds)
         timer.setEventHandler {
-            if proc.isRunning {
+            stateLock.lock()
+            let shouldTerminate = proc.isRunning
+            if shouldTerminate {
                 timedOut = true
+            }
+            stateLock.unlock()
+            if shouldTerminate {
                 proc.terminate()
             }
         }
@@ -139,31 +187,108 @@ enum WxCLI {
         readGroup.wait()
         timer.cancel()
 
+        if token?.isCancelled == true {
+            throw CancellationError()
+        }
+
+        stateLock.lock()
+        let didTimeout = timedOut
+        stateLock.unlock()
+
         let stderr = String(data: stderrData, encoding: .utf8) ?? ""
         return ProcessResult(
             stdout: stdoutData,
             stderr: stderr,
             exitCode: proc.terminationStatus,
-            timedOut: timedOut
+            timedOut: didTimeout
         )
     }
 
-    static func fetch(location: String?, units: String?, timeoutSeconds: TimeInterval = 35, hourly: Bool = false) throws -> WxPayload {
+    private static func runJSON<T: Decodable>(
+        args: [String],
+        timeoutSeconds: TimeInterval,
+        token: WxProcessToken? = nil
+    ) throws -> T {
         guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
+        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds, token: token)
+        if res.timedOut { throw WxCLIError.timeout(timeoutSeconds) }
 
+        if res.exitCode != 0 && res.stdout.isEmpty {
+            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
+        }
+
+        do {
+            return try JSONDecoder().decode(T.self, from: res.stdout)
+        } catch let e as WxCLIError {
+            throw e
+        } catch {
+            throw WxCLIError.decode(error.localizedDescription)
+        }
+    }
+
+    static func buildFetchArgs(location: String?, units: String?, hourly: Bool = false) -> [String] {
         var args = ["--json", "--forecast", "--alerts"]
         if hourly {
             args += ["--hourly", "--hours", "24"]
         }
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
         if let units, !units.isEmpty {
             args += ["--units", units]
         }
+        return args
+    }
 
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
+    static func buildRadarArgs(
+        location: String?,
+        product: String? = nil,
+        radiusKm: Double? = nil,
+        bbox: RadarBBox? = nil,
+        raw: Bool = true,
+        loop: Bool = true,
+        frames: Int = 8
+    ) -> [String] {
+        var args = ["radar", "--json"]
+        if raw {
+            args.append("--raw")
+        }
+        if loop {
+            args += ["--loop", "--frames", String(max(2, frames))]
+        }
+        if let bbox {
+            args += ["--bbox", String(format: "%.4f,%.4f,%.4f,%.4f", bbox.minLat, bbox.minLon, bbox.maxLat, bbox.maxLon)]
+        }
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
+        }
+        if let product, !product.isEmpty {
+            args += ["--product", product]
+        }
+        if bbox == nil, let radius = radiusKm, radius > 0 {
+            args += ["--radius", String(format: "%.0f", radius)]
+        }
+        return args
+    }
+
+    static func fetch(
+        location: String?,
+        units: String?,
+        timeoutSeconds: TimeInterval = 35,
+        hourly: Bool = false,
+        token: WxProcessToken? = nil
+    ) throws -> WxPayload {
+        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
+
+        let args = buildFetchArgs(location: location, units: units, hourly: hourly)
+        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds, token: token)
+        if res.timedOut { throw WxCLIError.timeout(timeoutSeconds) }
 
         // Conditions hard-fail → non-zero. Forecast/alerts may still produce partial JSON with warnings on stderr.
         if res.exitCode != 0 && res.stdout.isEmpty {
@@ -195,288 +320,208 @@ enum WxCLI {
         raw: Bool = true,
         loop: Bool = true,
         frames: Int = 8,
-        timeoutSeconds: TimeInterval = 45
+        timeoutSeconds: TimeInterval = 45,
+        token: WxProcessToken? = nil
     ) throws -> RadarPayload {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
-        var args = ["radar", "--json"]
-        if raw {
-            args.append("--raw")
-        }
-        if loop {
-            args += ["--loop", "--frames", String(max(2, frames))]
-        }
-        if let bbox = bbox {
-            args += ["--bbox", String(format: "%.4f,%.4f,%.4f,%.4f", bbox.minLat, bbox.minLon, bbox.maxLat, bbox.maxLon)]
-        }
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
-        }
-        if let product, !product.isEmpty {
-            args += ["--product", product]
-        }
-        if bbox == nil, let radius = radiusKm, radius > 0 {
-            args += ["--radius", String(format: "%.0f", radius)]
-        }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(RadarPayload.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        let args = buildRadarArgs(
+            location: location,
+            product: product,
+            radiusKm: radiusKm,
+            bbox: bbox,
+            raw: raw,
+            loop: loop,
+            frames: frames
+        )
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchCPC(
         location: String?,
-        timeoutSeconds: TimeInterval = 20
+        timeoutSeconds: TimeInterval = 20,
+        token: WxProcessToken? = nil
     ) throws -> CPCPayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["outlook", "--json"]
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(CPCPayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchSPC(
         location: String? = nil,
-        timeoutSeconds: TimeInterval = 20
+        timeoutSeconds: TimeInterval = 20,
+        token: WxProcessToken? = nil
     ) throws -> SPCPayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["spc", "--json"]
-        if let loc = location, !loc.isEmpty {
-            args.append(contentsOf: ["--location", loc])
+        if let loc = location?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+            args += ["--location", loc]
         }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(SPCPayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchChase(
-        timeoutSeconds: TimeInterval = 20
+        timeoutSeconds: TimeInterval = 20,
+        token: WxProcessToken? = nil
     ) throws -> ChasePayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
-        let args = ["chase", "--list", "--json"]
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(ChasePayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        try runJSON(args: ["chase", "--list", "--json"], timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchHistory(
         location: String?,
         days: Int = 14,
         units: String? = nil,
-        timeoutSeconds: TimeInterval = 25
+        timeoutSeconds: TimeInterval = 25,
+        token: WxProcessToken? = nil
     ) throws -> HistoryPayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["history", "--json", "--days", String(days)]
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
         if let units, !units.isEmpty {
             args += ["--units", units]
         }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(HistoryPayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchNowcast(
         location: String?,
         units: String? = nil,
-        timeoutSeconds: TimeInterval = 20
+        timeoutSeconds: TimeInterval = 20,
+        token: WxProcessToken? = nil
     ) throws -> NowcastPayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["nowcast", "--json"]
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
         if let units, !units.isEmpty {
             args += ["--units", units]
         }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(NowcastPayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchClimate(
         location: String?,
         date: String? = nil,
         units: String? = nil,
-        timeoutSeconds: TimeInterval = 25
+        timeoutSeconds: TimeInterval = 25,
+        token: WxProcessToken? = nil
     ) throws -> ClimatePayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["climate", "--json"]
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
-        if let date, !date.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--date", date.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let date {
+            let cleanDate = date.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanDate.isEmpty {
+                args += ["--date", cleanDate]
+            }
         }
         if let units, !units.isEmpty {
             args += ["--units", units]
         }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(ClimatePayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchSounding(
         location: String?,
         station: String? = nil,
         units: String? = nil,
-        timeoutSeconds: TimeInterval = 25
+        timeoutSeconds: TimeInterval = 25,
+        token: WxProcessToken? = nil
     ) throws -> SoundingPayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["sounding", "--json"]
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
-        if let station, !station.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--station", station.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let station {
+            let cleanStation = station.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanStation.isEmpty {
+                args += ["--station", cleanStation]
+            }
         }
         if let units, !units.isEmpty {
             args += ["--units", units]
         }
-
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
-        }
-
-        do {
-            return try JSONDecoder().decode(SoundingPayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
-        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 
     static func fetchTropics(
         location: String? = nil,
         storm: String? = nil,
         units: String? = nil,
-        timeoutSeconds: TimeInterval = 25
+        timeoutSeconds: TimeInterval = 25,
+        token: WxProcessToken? = nil
     ) throws -> TropicsPayloadDTO {
-        guard let binary = locateBinary() else { throw WxCLIError.binaryMissing }
-
         var args = ["tropics", "--json"]
-        if let location, !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--location", location.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
-        if let storm, !storm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            args += ["--storm", storm.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let storm {
+            let cleanStorm = storm.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanStorm.isEmpty {
+                args += ["--storm", cleanStorm]
+            }
         }
         if let units, !units.isEmpty {
             args += ["--units", units]
         }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
+    }
 
-        let res = try runProcess(binary: binary, args: args, timeoutSeconds: timeoutSeconds)
-        if res.timedOut { throw WxCLIError.timeout }
-
-        if res.exitCode != 0 && res.stdout.isEmpty {
-            throw WxCLIError.failed(status: res.exitCode, stderr: res.stderr)
+    static func fetchBriefing(
+        location: String? = nil,
+        timeoutSeconds: TimeInterval = 25,
+        token: WxProcessToken? = nil
+    ) throws -> BriefingPayloadDTO {
+        var args = ["briefing", "--json"]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
+    }
 
-        do {
-            return try JSONDecoder().decode(TropicsPayloadDTO.self, from: res.stdout)
-        } catch let e as WxCLIError {
-            throw e
-        } catch {
-            throw WxCLIError.decode(error.localizedDescription)
+    static func fetchWindow(
+        location: String? = nil,
+        activity: String? = nil,
+        units: String? = nil,
+        timeoutSeconds: TimeInterval = 25,
+        token: WxProcessToken? = nil
+    ) throws -> WindowReportDTO {
+        var args = ["window", "--json"]
+        if let location {
+            let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                args += ["--location", clean]
+            }
         }
+        if let activity, !activity.isEmpty {
+            args += ["--activity", activity]
+        }
+        if let units, !units.isEmpty {
+            args += ["--units", units]
+        }
+        return try runJSON(args: args, timeoutSeconds: timeoutSeconds, token: token)
     }
 }
 
