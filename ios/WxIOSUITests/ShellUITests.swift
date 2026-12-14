@@ -24,6 +24,17 @@ final class WxIOSShellUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["desk.split"].exists, "iPhone showed the iPad split. \(dump(app))")
         open(app, "Tactical")
         XCTAssertTrue(text(app, "Tactical sensors").waitForExistence(timeout: 5), dump(app))
+
+        // Verify Climate, Outlooks (CPC + WFO Briefing), and Sounding sub-tabs
+        app.buttons["tactical.subtab.Climate"].tap()
+        XCTAssertTrue(text(app, "Fixture +13.6°F Above Normal").waitForExistence(timeout: 5), dump(app))
+        app.buttons["tactical.subtab.Outlooks"].tap()
+        XCTAssertTrue(text(app, "6-10 Day").waitForExistence(timeout: 5), dump(app))
+        app.buttons["tactical.subtab.Sounding"].tap()
+        XCTAssertTrue(text(app, "Fixture Weak Instability").waitForExistence(timeout: 5), dump(app))
+        app.buttons["tactical.subtab.Sensors"].tap()
+        XCTAssertTrue(text(app, "Tactical sensors").waitForExistence(timeout: 5), dump(app))
+
         open(app, "Radar")
         XCTAssertTrue(text(app, "Fixture Composite").waitForExistence(timeout: 5), dump(app))
         open(app, "Severe")
@@ -37,6 +48,12 @@ final class WxIOSShellUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "New Haven, IN", dump(app))
         open(app, "Surface")
         assertSurface(app)
+
+        // Verify explicit Refresh button exists and works
+        let refreshButton = app.buttons["Refresh"]
+        XCTAssertTrue(refreshButton.waitForExistence(timeout: 5), dump(app))
+        refreshButton.tap()
+        XCTAssertTrue(text(app, "Fixture Partly Cloudy").waitForExistence(timeout: 5), dump(app))
 
         XCTAssertFalse(app.buttons["tab.Climate"].exists)
         XCTAssertFalse(app.buttons["tab.Grid"].exists)
@@ -76,7 +93,7 @@ final class WxIOSShellUITests: XCTestCase {
         XCTAssertTrue(text(app, "22°").waitForExistence(timeout: 5), dump(app))
         XCTAssertEqual(app.staticTexts["surface.temp"].label, "22°", dump(app))
 
-        // 3. Radar interactive transport (Loop -> Held) and Recenter controls respond cleanly.
+        // 3. Radar interactive transport (Loop -> Held), scale menu (Auto / 2000 km), and Recenter controls.
         open(app, "Radar")
         XCTAssertTrue(text(app, "Fixture Composite").waitForExistence(timeout: 5), dump(app))
         let transport = app.staticTexts["radar.transport"]
@@ -84,6 +101,13 @@ final class WxIOSShellUITests: XCTestCase {
         XCTAssertEqual(transport.label, "Loop")
         transport.tap()
         XCTAssertEqual(transport.label, "Held")
+
+        let scaleMenu = app.buttons["radar.scaleMenu"]
+        XCTAssertTrue(scaleMenu.waitForExistence(timeout: 5), dump(app))
+        scaleMenu.tap()
+        XCTAssertTrue(app.buttons["2000 km Continental"].waitForExistence(timeout: 3), dump(app))
+        XCTAssertTrue(app.buttons["Auto (Viewport)"].exists, dump(app))
+        app.buttons["2000 km Continental"].tap()
 
         let recenter = app.buttons["Recenter radar"]
         XCTAssertTrue(recenter.exists, dump(app))
@@ -99,6 +123,7 @@ final class WxIOSShellUITests: XCTestCase {
         XCTAssertTrue(text(app, "Fixture Tuesday").exists, dump(app), file: file, line: line)
         XCTAssertTrue(text(app, "15:00").exists, dump(app), file: file, line: line)
         XCTAssertTrue(text(app, "70°").exists, dump(app), file: file, line: line)
+        XCTAssertTrue(app.descendants(matching: .any)["surface.outdoorWindow"].exists, dump(app), file: file, line: line)
     }
 
     private func open(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {

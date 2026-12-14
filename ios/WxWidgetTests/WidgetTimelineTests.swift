@@ -288,6 +288,38 @@ final class WidgetTimelineTests: XCTestCase {
         let view = WxConditionsView(entry: WxWidgetEntry(date: now, snapshot: snap, radar: nil))
         XCTAssertFalse(view.hasSparkBars)
         XCTAssertEqual(view.rectangularHeaderText, "34°  Low 32°")
+        XCTAssertNotEqual(view.updatedTimeText, "—")
+    }
+
+    func testCoordinatedReadWritePreservesConsistencyAndIntentExists() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date(timeIntervalSince1970: 1_761_422_400)
+        let snap = WxWidgetSnapshot(
+            updatedAt: now,
+            location: "Fort Wayne, IN",
+            units: "imperial",
+            temperatureText: "68°",
+            condition: "Clear",
+            highText: "72°",
+            lowText: "49°",
+            precipHeadline: "Clear",
+            precipSummary: "",
+            sparkline: "",
+            hours: [WxWidgetSnapshot.Chip(label: "2 PM", value: "68°")],
+            days: [WxWidgetSnapshot.Chip(label: "Today", value: "72°")],
+            cue: .idle
+        )
+        let thumb = try XCTUnwrap(RadarThumb.png(base64: fixtureRadarBase64))
+        try WxWidgetCache.write(snap, radarPNG: thumb, to: directory)
+
+        let (loaded, loadedRadar) = WxWidgetCache.read(from: directory)
+        XCTAssertEqual(loaded.location, "Fort Wayne, IN")
+        XCTAssertEqual(loaded.days.first?.label, "Today")
+        XCTAssertNotNil(loadedRadar)
+
+        let intent = WxRefreshWidgetIntent()
+        _ = try await intent.perform()
     }
 
     private func makeDirectory() throws -> URL {

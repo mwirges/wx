@@ -64,7 +64,26 @@
         "short_description": "Fixture hour",
         "probability_of_precipitation": 5
       }
-    ]
+    ],
+    "outdoor_window": {
+      "start_time": "2026-10-25T19:00:00Z",
+      "end_time": "2026-10-25T20:30:00Z",
+      "duration_minutes": 90,
+      "activity": "general",
+      "score": 92,
+      "rating": "Excellent",
+      "temperature_c": 22.0,
+      "temperature_f": 72.0,
+      "feels_like_c": 21.0,
+      "feels_like_f": 70.0,
+      "wind_kph": 13.0,
+      "wind_mph": 8.0,
+      "precip_probability": 5.0,
+      "precip_rate_mmh": 0.0,
+      "is_daylight": true,
+      "is_golden_hour": false,
+      "summary": "Fixture ideal outdoor window with mild sun and light wind."
+    }
   },
   "alerts": []
 }
