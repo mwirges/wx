@@ -46,19 +46,40 @@ final class RadarMapOverlayRenderer: MKOverlayRenderer {
     }
 }
 
-/// Custom MKMapView subclass that detects frame and live window resize events to trigger viewport updates.
+/// Custom MKMapView subclass that tracks genuine user interaction and end-of-live-resize
+/// so programmatic layout passes and animations never emit spurious bbox updates.
 final class WxMapView: MKMapView {
     var onViewportChanged: (() -> Void)?
+    var userInteracted = false
+
+    override func mouseDown(with event: NSEvent) {
+        userInteracted = true
+        super.mouseDown(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        userInteracted = true
+        super.rightMouseDown(with: event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        userInteracted = true
+        super.scrollWheel(with: event)
+    }
+
+    override func magnify(with event: NSEvent) {
+        userInteracted = true
+        super.magnify(with: event)
+    }
+
+    override func rotate(with event: NSEvent) {
+        userInteracted = true
+        super.rotate(with: event)
+    }
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
-        onViewportChanged?()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let oldSize = frame.size
-        super.setFrameSize(newSize)
-        if abs(newSize.width - oldSize.width) > 4 || abs(newSize.height - oldSize.height) > 4 {
+        if bounds.width > 30 && bounds.height > 30 && userInteracted {
             onViewportChanged?()
         }
     }
@@ -70,7 +91,6 @@ struct RadarMapView: NSViewRepresentable {
     let payload: RadarPayload
     let image: NSImage
     let recenterID: Int
-    var onVisibleRadiusChanged: ((Double) -> Void)? = nil
     var onBBoxNeedsUpdate: ((RadarBBox) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
@@ -100,13 +120,6 @@ struct RadarMapView: NSViewRepresentable {
         }
 
         context.coordinator.update(mapView: mapView, payload: payload, image: image, forceCenter: true)
-
-        // As soon as view is added and laid out, check viewport bounds
-        DispatchQueue.main.async { [weak coordinator, weak mapView] in
-            guard let mv = mapView, let coord = coordinator else { return }
-            coord.checkViewportCoverage(mv)
-        }
-
         return mapView
     }
 
@@ -125,20 +138,22 @@ struct RadarMapView: NSViewRepresentable {
         var lastRecenterID: Int = 0
         var debounceWorkItem: DispatchWorkItem?
         var isSettingRegion: Bool = false
+        var regionGeneration: UInt64 = 0
 
         init(_ parent: RadarMapView) {
             self.parent = parent
             self.lastRecenterID = parent.recenterID
         }
 
-        func update(mapView: MKMapView, payload: RadarPayload, image: NSImage, forceCenter: Bool) {
+        func update(mapView: WxMapView, payload: RadarPayload, image: NSImage, forceCenter: Bool) {
             guard let bbox = payload.bbox, let center = payload.center else { return }
 
-            let locationKey = "\(payload.location):\(payload.product)"
+            // Product changes (e.g. Composite -> Velocity) keep the same locationKey so pan/zoom stay intact.
+            let locationKey = String(format: "%@|%.4f,%.4f", payload.location, center.lat, center.lon)
             let locationChanged = (lastLocationKey != locationKey)
             lastLocationKey = locationKey
 
-            // If the overlay exists and spatial bounds match, update image in-place for flicker-free frame transitions
+            // If the overlay exists and spatial bounds match, update image in-place for flicker-free frame transitions.
             if let existing = currentOverlay,
                !locationChanged,
                abs(existing.coordinate.latitude - center.lat) < 0.0001,
@@ -160,44 +175,74 @@ struct RadarMapView: NSViewRepresentable {
                 mapView.addOverlay(newOverlay, level: .aboveRoads)
             }
 
-            // Center target pin only if location changed or annotation missing
-            if locationChanged || currentLocationAnnotation == nil {
+            // Keep target location pin synced when coordinates, title, or station change.
+            let expectedSubtitle = (payload.station.map { $0.isEmpty ? nil : "Radar Station: \($0)" } ?? nil)
+            let pinNeedsSync: Bool = {
+                guard let pin = currentLocationAnnotation else { return true }
+                if abs(pin.coordinate.latitude - center.lat) >= 0.0001 ||
+                    abs(pin.coordinate.longitude - center.lon) >= 0.0001 {
+                    return true
+                }
+                if pin.title != payload.location || pin.subtitle != expectedSubtitle {
+                    return true
+                }
+                return false
+            }()
+
+            if pinNeedsSync {
                 if let existingAnnotation = currentLocationAnnotation {
                     mapView.removeAnnotation(existingAnnotation)
                 }
                 let pin = MKPointAnnotation()
                 pin.coordinate = CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon)
                 pin.title = payload.location
-                if let station = payload.station, !station.isEmpty {
-                    pin.subtitle = "Radar Station: \(station)"
-                }
+                pin.subtitle = expectedSubtitle
                 currentLocationAnnotation = pin
                 mapView.addAnnotation(pin)
             }
 
             if forceCenter || locationChanged {
+                debounceWorkItem?.cancel()
+                debounceWorkItem = nil
+                regionGeneration &+= 1
+                let gen = regionGeneration
                 isSettingRegion = true
+                mapView.userInteracted = false
+
                 let centerCoord = CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon)
                 let targetRadiusKm = max(100.0, payload.radiusKm ?? 250.0)
-                let latDelta = (targetRadiusKm * 2.0) / 111.0
-                let span = MKCoordinateSpan(
-                    latitudeDelta: latDelta,
-                    longitudeDelta: latDelta
+                let meters = targetRadiusKm * 2000.0
+                let region = MKCoordinateRegion(
+                    center: centerCoord,
+                    latitudinalMeters: meters,
+                    longitudinalMeters: meters
                 )
-                let region = MKCoordinateRegion(center: centerCoord, span: span)
-                mapView.setRegion(region, animated: !forceCenter)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak mapView] in
-                    guard let self = self, let mv = mapView else { return }
+                mapView.setRegion(region, animated: false)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.regionGeneration == gen else { return }
                     self.isSettingRegion = false
-                    self.checkViewportCoverage(mv)
                 }
-            } else {
-                checkViewportCoverage(mapView)
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            guard !isSettingRegion else { return }
+            guard let wxMap = mapView as? WxMapView else { return }
+            if let eventType = NSApp.currentEvent?.type {
+                switch eventType {
+                case .leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                     .rightMouseDown, .rightMouseDragged,
+                     .scrollWheel, .magnify, .rotate, .swipe, .keyDown:
+                    wxMap.userInteracted = true
+                default:
+                    break
+                }
             }
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             guard !isSettingRegion else { return }
+            guard let wxMap = mapView as? WxMapView, wxMap.userInteracted else { return }
             checkViewportCoverage(mapView)
         }
 
@@ -207,10 +252,6 @@ struct RadarMapView: NSViewRepresentable {
 
             let visibleRegion = mapView.convert(mapView.bounds, toRegionFrom: mapView)
             guard visibleRegion.span.latitudeDelta > 0.001, visibleRegion.span.longitudeDelta > 0.001 else { return }
-
-            let latDelta = visibleRegion.span.latitudeDelta
-            let visibleRadiusKm = (latDelta * 111.0) / 2.0
-            parent.onVisibleRadiusChanged?(visibleRadiusKm)
 
             let visMinLat = visibleRegion.center.latitude - visibleRegion.span.latitudeDelta / 2.0
             let visMaxLat = visibleRegion.center.latitude + visibleRegion.span.latitudeDelta / 2.0
@@ -233,8 +274,10 @@ struct RadarMapView: NSViewRepresentable {
             }
 
             debounceWorkItem?.cancel()
+            let gen = regionGeneration
             let item = DispatchWorkItem { [weak self, weak mapView] in
                 guard let self = self, let mv = mapView else { return }
+                guard !self.isSettingRegion, self.regionGeneration == gen else { return }
                 guard mv.bounds.width > 30, mv.bounds.height > 30 else { return }
                 let curRegion = mv.convert(mv.bounds, toRegionFrom: mv)
                 guard curRegion.span.latitudeDelta > 0.001, curRegion.span.longitudeDelta > 0.001 else { return }

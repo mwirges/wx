@@ -30,19 +30,20 @@ struct StormChaseView: View {
 
                     Spacer()
 
-                    if store.isChaseLoading || store.isSPCLoading {
-                        ProgressView().controlSize(.small).tint(WxTheme.snwCyan)
-                    }
-
                     Button {
                         Task {
-                            await store.refreshChase()
-                            await store.refreshSPC()
+                            async let chaseTask: Void = store.refreshChase()
+                            async let spcTask: Void = store.refreshSPC()
+                            _ = await (chaseTask, spcTask)
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                            Text("Scan for Storms")
+                            if store.isChaseLoading || store.isSPCLoading {
+                                ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            Text((store.isChaseLoading || store.isSPCLoading) ? "Scanning…" : "Scan for Storms")
                         }
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(WxGlassTheme.cyan)
@@ -51,7 +52,8 @@ struct StormChaseView: View {
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.isChaseLoading)
+                    .disabled(store.isChaseLoading || store.isSPCLoading)
+                    .accessibilityLabel("Scan for Storms")
                 }
                 .padding(.horizontal, 4)
 
@@ -91,6 +93,25 @@ struct StormChaseView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(WxGlassTheme.amber.opacity(0.10), in: WxGlassTheme.nestedShape())
                     .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.amber.opacity(0.30), lineWidth: 0.8))
+                } else if let soundingErr = store.soundingErrorMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(WxGlassTheme.conditionRed)
+                        Text("Sounding Fault: \(soundingErr)")
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.conditionRed)
+                        Spacer()
+                        Button("Retry") {
+                            Task { await store.refreshSounding() }
+                        }
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.cyan)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(WxGlassTheme.conditionRed.opacity(0.10), in: WxGlassTheme.nestedShape())
+                    .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.conditionRed.opacity(0.32), lineWidth: 0.8))
                 }
 
                 // Cluster cards list
@@ -132,13 +153,18 @@ struct StormChaseView: View {
                 // Footer Citation
                 HStack {
                     Text("NOAA SPC CONVECTIVE INTELLIGENCE & NWS CLUSTER INTERCEPT ENGINE")
-                        .font(.system(size: 8, weight: .medium, design: .monospaced))
-                        .foregroundStyle(WxTheme.snwSilver.opacity(0.6))
+                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textMuted)
                     Spacer()
-                    if let gen = store.chasePayload?.generatedAt {
-                        Text("UPDATED · \(gen.prefix(19))")
-                            .font(.system(size: 8, weight: .medium, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwSilver.opacity(0.6))
+                    if let refreshed = store.lastChaseRefreshed {
+                        Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
+                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textMuted)
+                    } else if let gen = store.chasePayload?.generatedAt,
+                              let d = WxDateFormatters.parseISO8601(gen) {
+                        Text("UPDATED · \(WxDateFormatters.formatShortTime(d))")
+                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textMuted)
                     }
                 }
                 .padding(.top, 4)
@@ -656,6 +682,7 @@ struct SoundingConsoleCard: View {
                         .padding(4)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Close Sounding")
             }
         }
     }

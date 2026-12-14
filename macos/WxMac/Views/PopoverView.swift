@@ -10,7 +10,17 @@ struct PopoverView: View {
     private var periodLimit: Int { hasConditionAlerts ? 3 : 4 }
 
     private var updatedSubtitle: String? {
-        store.lastRefreshed.map { $0.formatted(date: .omitted, time: .shortened) }
+        store.lastRefreshed.map { WxDateFormatters.formatShortTime($0) }
+    }
+
+    private var statusDotColor: Color {
+        if store.errorMessage != nil {
+            return WxGlassTheme.conditionRed
+        }
+        if let last = store.lastRefreshed, Date().timeIntervalSince(last) < 15 * 60 {
+            return WxGlassTheme.nominalGreen
+        }
+        return WxGlassTheme.amber
     }
 
     private var currentSize: CGSize {
@@ -54,11 +64,11 @@ struct PopoverView: View {
         let feelsStr: String? = {
             if isMetric, let fc = c?.feelsLikeC {
                 let r = fc.rounded()
-                return String(format: "%.0f°", r == 0 ? 0 : r)
+                return String(format: "%.0f°", r == 0 ? 0.0 : r)
             }
             if !isMetric, let ff = c?.feelsLikeF {
                 let r = ff.rounded()
-                return String(format: "%.0f°", r == 0 ? 0 : r)
+                return String(format: "%.0f°", r == 0 ? 0.0 : r)
             }
             return nil
         }()
@@ -72,9 +82,9 @@ struct PopoverView: View {
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(WxGlassTheme.nominalGreen)
+                        .fill(statusDotColor)
                         .frame(width: 5.5, height: 5.5)
-                        .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
+                        .shadow(color: statusDotColor.opacity(0.8), radius: 3)
                     Text(c?.location ?? "wx HUD")
                         .font(.system(size: 11.5, weight: .bold, design: .rounded))
                         .foregroundStyle(WxGlassTheme.textPrimary)
@@ -82,6 +92,12 @@ struct PopoverView: View {
                 }
 
                 Spacer(minLength: 4)
+
+                if let sub = updatedSubtitle {
+                    Text(sub)
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textMuted)
+                }
 
                 hudModePicker
             }
@@ -93,6 +109,11 @@ struct PopoverView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 7) {
+                    if let err = store.errorMessage {
+                        hudErrorBanner(err)
+                            .padding(.horizontal, 12)
+                    }
+
                     if let leadAlert = store.activeAlerts.first {
                         let isWarn = leadAlert.isWarning
                         let tint = isWarn ? WxGlassTheme.conditionRed : WxGlassTheme.amber
@@ -210,6 +231,10 @@ struct PopoverView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let err = store.errorMessage {
+                        hudErrorBanner(err)
+                    }
+
                     WxGlassCard(title: "Atmospheric Telemetry", tag: store.payload?.conditions?.station ?? "GRID.OBS") {
                         NowBlockView(compact: true, popoverMetrics: true)
                     }
@@ -361,9 +386,9 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
                 Circle()
-                    .fill(WxGlassTheme.nominalGreen)
+                    .fill(statusDotColor)
                     .frame(width: 6, height: 6)
-                    .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
+                    .shadow(color: statusDotColor.opacity(0.8), radius: 3)
                 Text(badge)
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(WxGlassTheme.gold)
@@ -460,7 +485,7 @@ struct PopoverView: View {
                         .controlSize(.small)
                         .frame(width: 13, height: 13)
                 } else {
-                    Image(systemName: "arrow.triangle.2.circlepath")
+                    Image(systemName: "arrow.clockwise")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(WxGlassTheme.cyan)
                 }
@@ -470,8 +495,47 @@ struct PopoverView: View {
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Refresh")
         .help("Refresh (⌘R)")
         .disabled(store.isLoading)
+    }
+
+    @ViewBuilder
+    private func hudErrorBanner(_ err: String) -> some View {
+        let shape = WxGlassTheme.nestedShape()
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(WxGlassTheme.conditionRed)
+            Text(err)
+                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .foregroundStyle(WxGlassTheme.conditionRed)
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            if err == LocationManagerError.accessOffMessage {
+                Button("Settings") {
+                    store.openLocationSettings()
+                }
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(WxGlassTheme.cyan)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wx.open-location-settings")
+            } else {
+                Button("Retry") {
+                    Task { await store.refresh() }
+                }
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(WxGlassTheme.cyan)
+                .buttonStyle(.plain)
+                .disabled(store.isLoading)
+                .accessibilityIdentifier("wx.hud.retry")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WxGlassTheme.conditionRed.opacity(0.12), in: shape)
+        .overlay(shape.strokeBorder(WxGlassTheme.conditionRed.opacity(0.38), lineWidth: 0.8))
     }
 
     private var horizonDivider: some View {

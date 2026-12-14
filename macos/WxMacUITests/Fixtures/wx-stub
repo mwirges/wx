@@ -1,5 +1,5 @@
 #!/bin/sh
-# Logs every invocation, then prints the smallest JSON the Mac app will decode.
+# Logs every invocation, then prints minimal JSON the Mac app will decode.
 # No network. WX_STUB_LOG is an absolute path set by the UI test.
 if [ -n "${WX_STUB_LOG:-}" ]; then
   {
@@ -11,11 +11,13 @@ if [ -n "${WX_STUB_LOG:-}" ]; then
   } >> "$WX_STUB_LOG"
 fi
 
-radar=0
+subcmd=""
 hourly=0
 for arg in "$@"; do
   case "$arg" in
-    *radar*) radar=1 ;;
+    radar|outlook|chase|spc|climate|history|tropics|nowcast|sounding|briefing|window)
+      if [ -z "$subcmd" ]; then subcmd="$arg"; fi
+      ;;
     --hourly) hourly=1 ;;
   esac
 done
@@ -37,11 +39,46 @@ case "${WX_STUB_ALERT:-}" in
     ;;
 esac
 
-if [ "$radar" -eq 1 ]; then
-  printf '%s\n' '{"product":"composite-reflectivity","product_label":"Composite","location":"stub","valid_time":"2026-10-02T00:00:00Z","image_base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","frames":[]}'
-elif [ "$hourly" -eq 1 ]; then
-  printf '%s\n' "{\"alerts\":$alerts,\"forecast\":{\"generated_at\":\"2026-10-02T18:00:00Z\",\"periods\":[{\"name\":\"Tonight\",\"start_time\":\"2026-10-02T22:00:00-04:00\",\"is_daytime\":false,\"temperature_f\":55,\"temperature_c\":12.8}],\"hourly\":[{\"name\":\"3 PM\",\"start_time\":\"2026-10-02T15:00:00-04:00\",\"is_daytime\":true,\"temperature_f\":72,\"temperature_c\":22.2}]}}"
-else
-  printf '%s\n' "{\"alerts\":$alerts}"
-fi
+case "$subcmd" in
+  radar)
+    printf '%s\n' '{"product":"composite-reflectivity","product_label":"Composite","location":"stub","station":"KIWX","valid_time":"2026-10-02T00:00:00Z","radius_km":200,"image_base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","bbox":{"min_lat":39.2,"min_lon":-87.4,"max_lat":42.8,"max_lon":-82.8},"center":{"lat":41.07,"lon":-85.14},"frames":[]}'
+    ;;
+  outlook)
+    printf '%s\n' '{"location":"stub","fetched_at":"2026-10-02T18:00:00Z","outlooks":[],"pattern_shift":{"has_shift":false,"summary":"Nominal"}}'
+    ;;
+  chase)
+    printf '%s\n' '{"generated_at":"2026-10-02T18:00:00Z","total_alerts":0,"total_clusters":0,"clusters":[]}'
+    ;;
+  spc)
+    printf '%s\n' '{"location":"stub","fetched_at":"2026-10-02T18:00:00Z"}'
+    ;;
+  briefing)
+    printf '%s\n' '{"location":"New Haven, IN","latitude":41.07,"longitude":-85.01,"wfo":"IWX","fetched_at":"2026-10-02T18:00:00Z","afd":{"product_id":"AFDIWX","wfo":"IWX","issuing_office":"NWS Northern Indiana","issued_at":"2026-10-02T17:30:00Z","key_messages":"Dry and pleasant through evening.","synopsis":"High pressure builds across the Great Lakes."},"hwo":{"product_id":"HWOIWX","wfo":"IWX","issued_at":"2026-10-02T12:00:00Z","no_hazards":true}}'
+    ;;
+  window)
+    printf '%s\n' '{"location":"New Haven, IN","latitude":41.07,"longitude":-85.01,"activity":"general","generated_at":"2026-10-02T18:00:00Z","headline":"Best outdoor window: 5:00 PM – 6:00 PM (92/100)","best_window":{"start_time":"2026-10-02T17:00:00-04:00","end_time":"2026-10-02T18:00:00-04:00","duration_minutes":60,"activity":"general","score":92,"rating":"Excellent","temperature_c":22.2,"temperature_f":72,"feels_like_c":22.2,"feels_like_f":72,"wind_kph":9.7,"wind_mph":6,"precipitation_probability":5,"precip_probability":5,"precip_rate_mmh":0,"is_daylight":true,"is_golden_hour":true,"summary":"Clear skies and light wind."},"windows":[{"start_time":"2026-10-02T17:00:00-04:00","end_time":"2026-10-02T18:00:00-04:00","duration_minutes":60,"activity":"general","score":92,"rating":"Excellent","temperature_c":22.2,"temperature_f":72,"feels_like_c":22.2,"feels_like_f":72,"wind_kph":9.7,"wind_mph":6,"precip_probability":5,"precip_rate_mmh":0,"is_daylight":true,"is_golden_hour":true,"summary":"Clear skies and light wind."}]}'
+    ;;
+  tropics)
+    printf '%s\n' '{"location":"stub","tropics":{"generated_at":"2026-10-02T18:00:00Z","total_active":0,"storms":[]}}'
+    ;;
+  climate)
+    printf '%s\n' '{"location":"stub"}'
+    ;;
+  history)
+    printf '%s\n' '{"location":"stub","latitude":41.07,"longitude":-85.14,"days":[],"summary":{"days_count":0}}'
+    ;;
+  nowcast)
+    printf '%s\n' '{"location":"stub"}'
+    ;;
+  sounding)
+    printf '%s\n' '{"location":"stub"}'
+    ;;
+  *)
+    if [ "$hourly" -eq 1 ]; then
+      printf '%s\n' "{\"conditions\":{\"station\":\"KFWA\",\"location\":\"New Haven, IN\",\"temperature_f\":72,\"temperature_c\":22.2},\"alerts\":$alerts,\"forecast\":{\"generated_at\":\"2026-10-02T18:00:00Z\",\"periods\":[{\"name\":\"Tonight\",\"start_time\":\"2026-10-02T22:00:00-04:00\",\"is_daytime\":false,\"temperature_f\":55,\"temperature_c\":12.8}],\"hourly\":[{\"name\":\"3 PM\",\"start_time\":\"2026-10-02T15:00:00-04:00\",\"is_daytime\":true,\"temperature_f\":72,\"temperature_c\":22.2}]}}"
+    else
+      printf '%s\n' "{\"conditions\":{\"station\":\"KFWA\",\"location\":\"New Haven, IN\",\"temperature_f\":72,\"temperature_c\":22.2},\"alerts\":$alerts}"
+    fi
+    ;;
+esac
 exit 0

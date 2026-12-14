@@ -48,8 +48,8 @@ enum ConditionBand {
 
     var stepDuration: Double {
         switch self {
-        case .red: return 0.05
-        case .yellow: return 0.09
+        case .red: return 0.30
+        case .yellow: return 0.45
         }
     }
 
@@ -72,12 +72,8 @@ struct ConditionPanel: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // 9 phases matching reference animation:
-    // 0: all 5 bars illuminated with cascading level gradient
-    // 1..4: outer bars collapse inward toward center
-    // 5: deep beat pause (all bars extinguished)
-    // 6..7: pre-charge / spark
-    // 8: peak strobe flash (wings, brackets, text & inner bars surge to 100% luminous intensity)
+    // 4 low-frequency phases to reduce GPU/CPU wakeups while keeping the alert pulse:
+    // 0: full cascade, 1: inner collapse, 2: off-beat dim, 3: peak flash
     private func barOpacity(index: Int, phase: Int) -> Double {
         if reduceMotion {
             return [0.50, 0.70, 0.84, 0.94, 1.0][index]
@@ -85,14 +81,9 @@ struct ConditionPanel: View {
         let base = [0.50, 0.70, 0.84, 0.94, 1.0][index]
         switch phase {
         case 0: return base
-        case 1: return index == 0 ? 0.0 : base
-        case 2: return index <= 1 ? 0.0 : base
-        case 3: return index <= 2 ? 0.0 : (index == 3 ? 0.65 : 0.90)
-        case 4: return index <= 3 ? 0.0 : 0.48
-        case 5: return 0.0
-        case 6: return (index == 0 || index == 3) ? 0.40 : 0.0
-        case 7: return (index == 0 || index == 3) ? 0.60 : 0.0
-        case 8: return index == 4 ? 1.0 : (index >= 2 ? 0.75 : 0.0)
+        case 1: return index <= 1 ? 0.0 : base
+        case 2: return 0.0
+        case 3: return index == 4 ? 1.0 : (index >= 2 ? 0.75 : 0.0)
         default: return base
         }
     }
@@ -103,8 +94,8 @@ struct ConditionPanel: View {
         let baseFill = band.fill
         let flashFill = band.flashFill
 
-        PhaseAnimator(Array(0..<9)) { phase in
-            let isFlash = !reduceMotion && (phase == 8)
+        PhaseAnimator(reduceMotion ? [0] : [0, 1, 2, 3]) { phase in
+            let isFlash = !reduceMotion && (phase == 3)
             let currentFill = isFlash ? flashFill : baseFill
             let elementOpacity = isFlash ? 1.0 : (reduceMotion ? 0.95 : 0.88)
             let glowRadius: CGFloat = isFlash ? max(3, w * 0.04) : (reduceMotion ? 1 : 0)

@@ -39,10 +39,6 @@ struct NowBlockView: View {
                     }
 
                     Spacer()
-
-                    if store.isLoading {
-                        ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
-                    }
                 }
             } else {
                 HStack(alignment: .center, spacing: 12) {
@@ -58,10 +54,6 @@ struct NowBlockView: View {
                         .shadow(color: Color.black.opacity(0.25), radius: 6, y: 2)
 
                     Spacer()
-
-                    if store.isLoading {
-                        ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
-                    }
                 }
 
                 Text(c?.location ?? "—")
@@ -642,16 +634,13 @@ struct ControlsBar: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .accessibilityLabel("Menu Bar and HUD Mode")
         .help("Configure macOS Menu Bar & HUD Popover Mode (Compact, Standard, Tactical)")
     }
 
     private var refreshButton: some View {
         Button {
-            Task {
-                await store.refresh()
-                await store.refreshCPC()
-                await store.refreshChase()
-            }
+            Task { await store.refreshActiveSurface() }
         } label: {
             Group {
                 if store.isLoading {
@@ -659,7 +648,7 @@ struct ControlsBar: View {
                         .controlSize(.small)
                         .frame(width: 14, height: 14)
                 } else {
-                    Image(systemName: "arrow.triangle.2.circlepath")
+                    Image(systemName: "arrow.clockwise")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(WxGlassTheme.cyan)
                 }
@@ -669,6 +658,7 @@ struct ControlsBar: View {
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Refresh")
         .help("Refresh Sensor Telemetry (⌘R)")
         .disabled(store.isLoading)
     }

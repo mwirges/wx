@@ -38,6 +38,12 @@ final class SettingsWindowUITests: XCTestCase {
         XCTAssertTrue(fromStatus.waitForExistence(timeout: 5), "status menu did not open Settings. windows=\(windowTitles(app))")
         XCTAssertEqual(fromStatus.title, "Settings")
         XCTAssertTrue(desk.exists, "desk disappeared when Settings opened")
+
+        // Verify General tab controls exist on open
+        let defaultLocationField = fromStatus.descendants(matching: .any).matching(identifier: "settings-default-location").firstMatch
+        XCTAssertTrue(defaultLocationField.waitForExistence(timeout: 5), "General tab default location missing. \(snapshot(app))")
+
+        selectSettingsTab("MCP", in: fromStatus)
         let toggle = mcpToggle(in: fromStatus)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "MCP toggle missing from the status-menu Settings window. \(snapshot(app))")
 
@@ -50,6 +56,7 @@ final class SettingsWindowUITests: XCTestCase {
         let fromComma = app.windows["Settings"]
         XCTAssertTrue(fromComma.waitForExistence(timeout: 5), "⌘, did not open Settings. windows=\(windowTitles(app))")
         XCTAssertEqual(fromComma.title, "Settings")
+        selectSettingsTab("MCP", in: fromComma)
         let commaToggle = mcpToggle(in: fromComma)
         XCTAssertTrue(commaToggle.waitForExistence(timeout: 5), "MCP toggle missing after ⌘,. \(snapshot(app))")
 
@@ -60,6 +67,29 @@ final class SettingsWindowUITests: XCTestCase {
 
         clickMCPToggle(commaToggle, in: fromComma)
         try waitMCPEnabled(false)
+    }
+
+    func testGeneralSettingsTabPersistsDefaultLocation() throws {
+        let app = try launch()
+        let desk = app.windows["wx"]
+        XCTAssertTrue(desk.waitForExistence(timeout: 8), "desk window missing")
+
+        app.activate()
+        app.typeKey(",", modifierFlags: .command)
+        let settings = app.windows["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "⌘, did not open Settings")
+        selectSettingsTab("General", in: settings)
+
+        let field = settings.textFields["settings-default-location"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "settings-default-location missing")
+        field.click()
+        field.typeText("46802")
+
+        let saveBtn = settings.buttons["settings-save-defaults"]
+        XCTAssertTrue(saveBtn.waitForExistence(timeout: 3))
+        saveBtn.click()
+
+        try waitConfigDefaultLocation("46802")
     }
 
     private func launch() throws -> XCUIApplication {
@@ -118,6 +148,38 @@ final class SettingsWindowUITests: XCTestCase {
         // Prefer a hittable status-menu row once the popup is open.
         if inStatus.exists { return inStatus }
         return inApp
+    }
+
+    private func selectSettingsTab(_ title: String, in settings: XCUIElement) {
+        let radio = settings.radioButtons[title]
+        if radio.waitForExistence(timeout: 2) {
+            radio.click()
+            return
+        }
+        let btn = settings.buttons[title]
+        if btn.waitForExistence(timeout: 2) {
+            btn.click()
+            return
+        }
+        let tab = settings.tabs[title]
+        if tab.waitForExistence(timeout: 2) {
+            tab.click()
+        }
+    }
+
+    private func waitConfigDefaultLocation(_ expected: String, timeout: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = ""
+        while Date() < deadline {
+            last = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+            if let data = last.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               (obj["default_location"] as? String) == expected {
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("default_location never became \(expected). config:\n\(last)", file: file, line: line)
     }
 
     private func mcpToggle(in settings: XCUIElement) -> XCUIElement {

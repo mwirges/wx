@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     private var openObserver: NSObjectProtocol?
     private var openRadarObserver: NSObjectProtocol?
     private var settingsObserver: NSObjectProtocol?
+    private var keyMonitor: Any?
     private var settingsController: SettingsWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +36,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // Set up native severe weather notifications. UI tests skip the system prompt.
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        let openRadarAction = UNNotificationAction(
+            identifier: WeatherStore.openRadarNotificationActionID,
+            title: "Open Radar",
+            options: [.foreground]
+        )
+        let viewAdvisoryAction = UNNotificationAction(
+            identifier: WeatherStore.viewAdvisoryNotificationActionID,
+            title: "View Advisory",
+            options: [.foreground]
+        )
+        let severeCategory = UNNotificationCategory(
+            identifier: WeatherStore.severeNotificationCategoryID,
+            actions: [openRadarAction, viewAdvisoryAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([severeCategory])
         if ProcessInfo.processInfo.environment["WX_UI_TEST"] != "1" {
             center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
                 if let error {
@@ -89,7 +107,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         if ProcessInfo.processInfo.environment["WX_QA_POPOVER"] == "1" {
             showPopoverQAWindow()
         }
+        installRadarKeyboardMonitor()
         MCPServerSupervisor.shared.startIfEnabled()
+    }
+
+    private func installRadarKeyboardMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            guard let desk = self.deskWindow, desk.isKeyWindow else { return event }
+            guard self.store.selectedDeskTab == .radar else { return event }
+            if desk.firstResponder is NSText {
+                return event
+            }
+            let disallowed: NSEvent.ModifierFlags = [.command, .option, .control]
+            guard event.modifierFlags.intersection(disallowed).isEmpty else { return event }
+
+            switch event.keyCode {
+            case 49: // Space
+                self.store.toggleLoop()
+                return nil
+            case 123: // Left Arrow
+                self.store.stepFrameBackward()
+                return nil
+            case 124: // Right Arrow
+                self.store.stepFrameForward()
+                return nil
+            default:
+                return event
+            }
+        }
     }
 
     // ── UNUserNotificationCenterDelegate ──────────────────────────────────────────
@@ -108,9 +154,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let actionID = response.actionIdentifier
         Task { @MainActor [weak self] in
-            self?.showDeskWindow(focus: .userRequested)
-            self?.store.selectedDeskTab = .weather
+            guard let self else { return }
+            if actionID == WeatherStore.openRadarNotificationActionID {
+                self.store.selectedDeskTab = .radar
+                self.showDeskWindow(focus: .userRequested)
+                if self.store.radarImage == nil {
+                    await self.store.refreshRadar()
+                }
+            } else {
+                self.store.selectedDeskTab = .weather
+                self.showDeskWindow(focus: .userRequested)
+            }
         }
         completionHandler()
     }
@@ -119,6 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         MCPServerSupervisor.shared.stopForQuit()
         store.stop()
         statusController?.tearDown()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
         if let openObserver {
             NotificationCenter.default.removeObserver(openObserver)
         }
@@ -189,6 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let refreshItem = NSMenuItem(title: "Refresh Telemetry", action: #selector(refreshAction(_:)), keyEquivalent: "r")
         refreshItem.target = self
         fileMenu.addItem(refreshItem)
+
+        let refreshAllItem = NSMenuItem(title: "Refresh All Telemetry", action: #selector(refreshAllAction(_:)), keyEquivalent: "r")
+        refreshAllItem.keyEquivalentModifierMask = [.command, .option]
+        refreshAllItem.target = self
+        fileMenu.addItem(refreshAllItem)
         fileMenu.addItem(.separator())
 
         let closeItem = NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -207,6 +272,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(.separator())
+        let findItem = NSMenuItem(title: "Find Location…", action: #selector(focusLocationSearchAction(_:)), keyEquivalent: "f")
+        findItem.target = self
+        editMenu.addItem(findItem)
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
@@ -232,6 +301,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let chaseModeItem = NSMenuItem(title: "Remote Storm Chasing Clusters", action: #selector(selectChaseTab(_:)), keyEquivalent: "5")
         chaseModeItem.target = self
         viewMenu.addItem(chaseModeItem)
+
+        let climateModeItem = NSMenuItem(title: "Climate & History", action: #selector(selectClimateTab(_:)), keyEquivalent: "6")
+        climateModeItem.target = self
+        viewMenu.addItem(climateModeItem)
+
+        let tropicsModeItem = NSMenuItem(title: "Tropical Cyclone Tracker", action: #selector(selectTropicsTab(_:)), keyEquivalent: "7")
+        tropicsModeItem.target = self
+        viewMenu.addItem(tropicsModeItem)
+
+        let gridModeItem = NSMenuItem(title: "Command Grid", action: #selector(selectGridTab(_:)), keyEquivalent: "8")
+        gridModeItem.target = self
+        viewMenu.addItem(gridModeItem)
         viewMenu.addItem(.separator())
 
         let imperialItem = NSMenuItem(title: "Units: Imperial (°F)", action: #selector(setUnitsImperial(_:)), keyEquivalent: "")
@@ -248,11 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let products: [(String, String)] = [
             ("composite-reflectivity", "Composite Reflectivity"),
             ("base-reflectivity", "Base Reflectivity"),
-            ("storm-relative-velocity", "Storm-Relative Velocity"),
             ("echo-tops", "Echo Tops"),
-            ("precip-type", "Precipitation Type"),
-            ("one-hour-precip", "1-Hour Precipitation"),
-            ("storm-total-precip", "Storm Total Precipitation")
+            ("precip-type", "Precipitation Type")
         ]
         for (id, name) in products {
             let item = NSMenuItem(title: name, action: #selector(selectRadarProductAction(_:)), keyEquivalent: "")
@@ -335,7 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     /// Activation happens only inside this user-action path.
     private func presentSettingsForUserAction() {
         if settingsController == nil {
-            settingsController = SettingsWindowController()
+            settingsController = SettingsWindowController(store: store)
         }
         settingsController?.presentForUserAction()
     }
@@ -344,10 +422,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         showDeskWindow(focus: .userRequested)
     }
 
+    @objc private func focusLocationSearchAction(_ sender: Any?) {
+        showDeskWindow(focus: .userRequested)
+        NotificationCenter.default.post(name: .wxFocusLocationSearch, object: nil)
+    }
+
     @objc private func refreshAction(_ sender: Any?) {
         Task {
-            await store.refresh()
-            await store.refreshRadar()
+            await store.refreshActiveSurface()
+        }
+    }
+
+    @objc private func refreshAllAction(_ sender: Any?) {
+        Task {
+            await store.refreshAll()
         }
     }
 
@@ -362,6 +450,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     @objc private func selectWeatherTab(_ sender: Any?) {
         store.selectedDeskTab = .weather
         showDeskWindow(focus: .userRequested)
+        if store.briefingPayload == nil && !store.isBriefingLoading {
+            Task { await store.refreshBriefing() }
+        }
+        if store.windowReport == nil && !store.isWindowLoading {
+            Task { await store.refreshWindow() }
+        }
     }
 
     @objc private func selectRadarTab(_ sender: Any?) {
@@ -388,6 +482,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
     }
 
+    @objc private func selectClimateTab(_ sender: Any?) {
+        store.selectedDeskTab = .climate
+        showDeskWindow(focus: .userRequested)
+        if store.historyPayload == nil && !store.isHistoryLoading {
+            Task { await store.refreshHistory() }
+        }
+        if store.climatePayload == nil && !store.isClimateLoading {
+            Task { await store.refreshClimate() }
+        }
+    }
+
+    @objc private func selectTropicsTab(_ sender: Any?) {
+        store.selectedDeskTab = .tropics
+        showDeskWindow(focus: .userRequested)
+        if store.tropicsPayload == nil && !store.isTropicsLoading {
+            Task { await store.refreshTropics() }
+        }
+    }
+
+    @objc private func selectGridTab(_ sender: Any?) {
+        store.selectedDeskTab = .grid
+        showDeskWindow(focus: .userRequested)
+        if store.gridCards.isEmpty && !store.isGridLoading {
+            Task { await store.refreshGrid() }
+        }
+    }
+
     @objc private func setUnitsImperial(_ sender: Any?) {
         store.units = "imperial"
         Task { await store.applyLocationAndUnits() }
@@ -401,7 +522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     @objc private func recenterRadarAction(_ sender: Any?) {
         store.selectedDeskTab = .radar
         showDeskWindow(focus: .userRequested)
-        NotificationCenter.default.post(name: .wxOpenDeskRadar, object: nil)
+        Task { await store.recenterRadar() }
     }
 
     @objc private func selectRadarProductAction(_ sender: NSMenuItem) {
@@ -457,13 +578,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         window.contentViewController = hosting
         window.setContentSize(NSSize(width: 940, height: 760))
         window.delegate = self
+        if !window.setFrameUsingName("wxDeskWindow") {
+            window.center()
+        }
         window.setFrameAutosaveName("wxDeskWindow")
-        window.center()
-        window.isReleasedWhenClosed = true
+        window.isReleasedWhenClosed = false
         deskWindow = window
-        // isReleasedWhenClosed sends an extra -release on close. Without this
-        // retain the window frees while deskWindow still points at it.
-        _ = Unmanaged.passRetained(window)
         orderDesk(window, focus: focus)
 
         if store.selectedDeskTab == .dual || store.selectedDeskTab == .radar {
@@ -530,6 +650,9 @@ extension AppDelegate: NSMenuItemValidation {
             menuItem.state = (store.selectedRadarProduct == productId) ? .on : .off
             return true
         }
+        if menuItem.action == #selector(refreshAction(_:)) || menuItem.action == #selector(refreshAllAction(_:)) {
+            return !store.isActiveTabRefreshing
+        }
         if menuItem.action == #selector(selectDualTab(_:)) {
             menuItem.state = (store.selectedDeskTab == .dual) ? .on : .off
             return true
@@ -550,6 +673,18 @@ extension AppDelegate: NSMenuItemValidation {
             menuItem.state = (store.selectedDeskTab == .chase) ? .on : .off
             return true
         }
+        if menuItem.action == #selector(selectClimateTab(_:)) {
+            menuItem.state = (store.selectedDeskTab == .climate) ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(selectTropicsTab(_:)) {
+            menuItem.state = (store.selectedDeskTab == .tropics) ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(selectGridTab(_:)) {
+            menuItem.state = (store.selectedDeskTab == .grid) ? .on : .off
+            return true
+        }
         if menuItem.action == #selector(setUnitsImperial(_:)) {
             menuItem.state = (store.units == "imperial") ? .on : .off
             return true
@@ -559,8 +694,7 @@ extension AppDelegate: NSMenuItemValidation {
             return true
         }
         if menuItem.action == #selector(useCurrentLocationAction(_:)) {
-            menuItem.isEnabled = !store.isLocating
-            return true
+            return !store.isLocating
         }
         return true
     }

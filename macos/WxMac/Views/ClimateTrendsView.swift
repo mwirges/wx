@@ -32,6 +32,24 @@ struct ClimateTrendsView: View {
                     climateNormalsCard(climate)
                 } else if store.isClimateLoading {
                     climateLoadingCard
+                } else if let err = store.climateErrorMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(WxGlassTheme.conditionRed)
+                        Text("Climate Normals Fault: \(err)")
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.conditionRed)
+                        Spacer()
+                        Button("Retry") {
+                            Task { await store.refreshClimate() }
+                        }
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.cyan)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(10)
+                    .background(WxGlassTheme.conditionRed.opacity(0.10), in: WxGlassTheme.nestedShape())
+                    .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.conditionRed.opacity(0.32), lineWidth: 0.8))
                 }
 
                 if store.isHistoryLoading && store.historyPayload == nil {
@@ -90,6 +108,12 @@ struct ClimateTrendsView: View {
 
             Spacer()
 
+            if let refreshed = store.lastClimateRefreshed ?? store.lastHistoryRefreshed {
+                Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(WxGlassTheme.textMuted)
+            }
+
             // Range Segmented Capsule
             HStack(spacing: 2) {
                 rangeButton(days: 7, label: "7 Days")
@@ -102,17 +126,18 @@ struct ClimateTrendsView: View {
 
             Button {
                 Task {
-                    await store.refreshHistory()
-                    await store.refreshClimate()
+                    async let histTask: Void = store.refreshHistory()
+                    async let climTask: Void = store.refreshClimate()
+                    _ = await (histTask, climTask)
                 }
             } label: {
                 HStack(spacing: 4) {
                     if store.isHistoryLoading || store.isClimateLoading {
                         ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
                     } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Image(systemName: "arrow.clockwise")
                     }
-                    Text("Sync")
+                    Text((store.isHistoryLoading || store.isClimateLoading) ? "Syncing…" : "Sync")
                 }
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(WxGlassTheme.cyan)
@@ -122,6 +147,7 @@ struct ClimateTrendsView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.isHistoryLoading || store.isClimateLoading)
+            .accessibilityLabel("Sync Climate and History")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -155,6 +181,7 @@ struct ClimateTrendsView: View {
                 .foregroundStyle(selectedRange == days ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedRange == days ? .isSelected : [])
     }
 
     // ── NOAA Climate Normals & Daily Historical Records ───────────────────────────
@@ -503,6 +530,7 @@ struct ClimateTrendsView: View {
                     }
                 }
                 .frame(height: 180)
+                .accessibilityLabel("Daily high and low temperature range chart over \(days.count) days")
             }
         }
     }
@@ -570,6 +598,7 @@ struct ClimateTrendsView: View {
                     }
                 }
                 .frame(height: 120)
+                .accessibilityLabel("Daily precipitation totals chart over \(days.count) days")
             }
         }
     }
@@ -679,14 +708,7 @@ struct ClimateTrendsView: View {
     }
 
     private func formatRowDate(_ isoDate: String) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        if let d = f.date(from: isoDate) {
-            let out = DateFormatter()
-            out.dateFormat = "EEE MM/dd"
-            return out.string(from: d).uppercased()
-        }
-        return isoDate
+        WxDateFormatters.formatRowDate(isoDate)
     }
 
     // ── Placeholder States ────────────────────────────────────────────────────────

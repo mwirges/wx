@@ -1,5 +1,222 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
+
+struct WxSettingsView: View {
+    var store: WeatherStore? = nil
+
+    var body: some View {
+        TabView {
+            GeneralSettingsView(store: store)
+                .tabItem {
+                    Label("General", systemImage: "gearshape")
+                }
+
+            MCPSettingsView()
+                .tabItem {
+                    Label("MCP", systemImage: "network")
+                }
+        }
+        .frame(minWidth: 560, minHeight: 520)
+        .padding(8)
+    }
+}
+
+struct GeneralSettingsView: View {
+    var store: WeatherStore? = nil
+
+    @State private var launchAtLogin = false
+    @State private var loginStatusNote = ""
+    @State private var defaultLocation = ""
+    @State private var units = "imperial"
+    @State private var provider = ""
+    @State private var weatherIntervalSeconds: TimeInterval = 300
+    @State private var radarIntervalSeconds: TimeInterval = 120
+    @State private var notificationsEnabled = true
+    @State private var alertFilter: WxAlertSeverityFilter = .warningsOnly
+    @State private var ready = false
+    @State private var saveNote = ""
+
+    private static var isUITest: Bool {
+        ProcessInfo.processInfo.environment["WX_UI_TEST"] == "1"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Launch wx at Login", isOn: $launchAtLogin)
+                    .accessibilityIdentifier("settings-launch-at-login")
+                if !loginStatusNote.isEmpty {
+                    Text(loginStatusNote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Startup")
+            }
+
+            Section {
+                TextField("Default Location (Zip, City, ST, or blank for auto)", text: $defaultLocation)
+                    .accessibilityIdentifier("settings-default-location")
+
+                Picker("Units", selection: $units) {
+                    Text("Imperial (°F, mph)").tag("imperial")
+                    Text("Metric (°C, km/h)").tag("metric")
+                }
+                .accessibilityIdentifier("settings-units")
+
+                Picker("Weather Provider", selection: $provider) {
+                    Text("Auto (NWS for US, Open-Meteo global)").tag("")
+                    Text("NWS (National Weather Service)").tag("nws")
+                    Text("Open-Meteo").tag("openmeteo")
+                }
+                .accessibilityIdentifier("settings-provider")
+
+                HStack {
+                    Button("Save Location & Provider Defaults") {
+                        applyGeneralConfig(refreshWeather: true)
+                    }
+                    .accessibilityIdentifier("settings-save-defaults")
+                    if !saveNote.isEmpty {
+                        Text(saveNote)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Location & Units")
+            }
+
+            Section {
+                Picker("Weather Refresh", selection: $weatherIntervalSeconds) {
+                    Text("Every 2 minutes").tag(TimeInterval(120))
+                    Text("Every 5 minutes").tag(TimeInterval(300))
+                    Text("Every 10 minutes").tag(TimeInterval(600))
+                    Text("Every 15 minutes").tag(TimeInterval(900))
+                    Text("Every 30 minutes").tag(TimeInterval(1800))
+                }
+                .accessibilityIdentifier("settings-weather-interval")
+
+                Picker("Radar Refresh (when visible)", selection: $radarIntervalSeconds) {
+                    Text("Every 1 minute").tag(TimeInterval(60))
+                    Text("Every 2 minutes").tag(TimeInterval(120))
+                    Text("Every 5 minutes").tag(TimeInterval(300))
+                    Text("Every 10 minutes").tag(TimeInterval(600))
+                }
+                .accessibilityIdentifier("settings-radar-interval")
+            } header: {
+                Text("Background Polling")
+            }
+
+            Section {
+                Toggle("Severe weather desktop notifications", isOn: $notificationsEnabled)
+                    .accessibilityIdentifier("settings-notifications-toggle")
+
+                Picker("Alert Severity Filter", selection: $alertFilter) {
+                    ForEach(WxAlertSeverityFilter.allCases) { f in
+                        Text(f.label).tag(f)
+                    }
+                }
+                .disabled(!notificationsEnabled)
+                .accessibilityIdentifier("settings-alert-filter")
+            } header: {
+                Text("Alerts & Notifications")
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: load)
+        .onChange(of: launchAtLogin) { _, newValue in
+            guard ready else { return }
+            applyLaunchAtLogin(newValue)
+        }
+        .onChange(of: units) { _, _ in
+            guard ready else { return }
+            applyGeneralConfig(refreshWeather: true)
+        }
+        .onChange(of: provider) { _, _ in
+            guard ready else { return }
+            applyGeneralConfig(refreshWeather: true)
+        }
+        .onChange(of: weatherIntervalSeconds) { _, newValue in
+            guard ready else { return }
+            WxAppPreferences.weatherRefreshSeconds = newValue
+            store?.reloadPreferencesAndRestartTimers()
+        }
+        .onChange(of: radarIntervalSeconds) { _, newValue in
+            guard ready else { return }
+            WxAppPreferences.radarRefreshSeconds = newValue
+            store?.reloadPreferencesAndRestartTimers()
+        }
+        .onChange(of: notificationsEnabled) { _, _ in
+            guard ready else { return }
+            applyGeneralConfig(refreshWeather: false)
+        }
+        .onChange(of: alertFilter) { _, newValue in
+            guard ready else { return }
+            WxAppPreferences.alertSeverityFilter = newValue
+        }
+    }
+
+    private func load() {
+        ready = false
+        let cfg = WxConfig.load()
+        defaultLocation = cfg.defaultLocation ?? ""
+        units = (cfg.units == "metric") ? "metric" : "imperial"
+        provider = cfg.provider ?? ""
+        notificationsEnabled = cfg.notifications ?? true
+        weatherIntervalSeconds = WxAppPreferences.weatherRefreshSeconds
+        radarIntervalSeconds = WxAppPreferences.radarRefreshSeconds
+        alertFilter = WxAppPreferences.alertSeverityFilter
+        if !Self.isUITest {
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+        saveNote = ""
+        DispatchQueue.main.async {
+            ready = true
+        }
+    }
+
+    private func applyLaunchAtLogin(_ enabled: Bool) {
+        guard !Self.isUITest else { return }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            loginStatusNote = ""
+        } catch {
+            loginStatusNote = error.localizedDescription
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+    }
+
+    private func applyGeneralConfig(refreshWeather: Bool) {
+        do {
+            try WxConfig.updateGeneralSettings(
+                defaultLocation: defaultLocation,
+                units: units,
+                provider: provider,
+                notifications: notificationsEnabled
+            )
+            saveNote = "Saved"
+            if let store {
+                store.units = units
+                if refreshWeather {
+                    let cleanLoc = defaultLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanLoc.isEmpty {
+                        store.locationInput = cleanLoc
+                    }
+                    Task {
+                        await store.applyLocationAndUnits(persistDefaultLocation: !cleanLoc.isEmpty, recordRecent: false)
+                    }
+                }
+            }
+        } catch {
+            saveNote = error.localizedDescription
+        }
+    }
+}
 
 enum MCPEndpoint {
     static let defaultPort = 9742

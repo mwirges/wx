@@ -141,9 +141,9 @@ struct CommandGridView: View {
                     if store.isGridLoading {
                         ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
                     } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Image(systemName: "arrow.clockwise")
                     }
-                    Text("Sync All")
+                    Text(store.isGridLoading ? "Syncing…" : "Sync All")
                 }
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(WxGlassTheme.cyan)
@@ -153,6 +153,7 @@ struct CommandGridView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.isGridLoading)
+            .accessibilityLabel("Sync All Stations")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -192,6 +193,7 @@ struct CommandGridView: View {
                         .foregroundStyle(WxGlassTheme.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear station input")
             }
 
             Button {
@@ -399,12 +401,13 @@ struct CommandGridView: View {
                     Button {
                         Task { await store.refreshSingleGridCard(card.locationKey) }
                     } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Image(systemName: "arrow.clockwise")
                             .font(.system(size: 10))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                             .padding(5)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Refresh \(card.displayName)")
 
                     Button {
                         store.removeFavorite(card.locationKey)
@@ -416,6 +419,7 @@ struct CommandGridView: View {
                             .padding(5)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(card.displayName) from Grid")
                 }
             }
         }

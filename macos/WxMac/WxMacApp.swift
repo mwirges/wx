@@ -5,10 +5,10 @@ struct WxMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
-        // Desk and Settings are AppDelegate NSWindows. This Settings scene does not
-        // present on the status-item shell (issue #81). ⌘, is the wx menu item.
+        // Desk and Settings are AppDelegate NSWindows. This scene placeholder avoids
+        // building an unreachable Settings scene (issue #81). ⌘, is on the wx menu.
         Settings {
-            MCPSettingsView()
+            EmptyView()
         }
     }
 }

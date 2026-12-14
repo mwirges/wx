@@ -11,16 +11,12 @@ struct RadarProductOption: Identifiable {
 private let radarProducts: [RadarProductOption] = [
     RadarProductOption(id: "composite-reflectivity", label: "Composite", fullName: "Composite Reflectivity", hint: "Max reflectivity across all tilts (MRMS mosaic)"),
     RadarProductOption(id: "base-reflectivity", label: "Base", fullName: "Base Reflectivity", hint: "Lowest 0.5° scan tilt (MRMS mosaic)"),
-    RadarProductOption(id: "storm-relative-velocity", label: "Velocity", fullName: "Storm-Relative Velocity", hint: "Storm-relative velocity & rotation (RIDGE)"),
     RadarProductOption(id: "echo-tops", label: "Echo Tops", fullName: "Echo Tops", hint: "Storm cloud top heights (MRMS mosaic)"),
-    RadarProductOption(id: "precip-type", label: "Precip Type", fullName: "Precipitation Type", hint: "Surface precipitation classification (MRMS)"),
-    RadarProductOption(id: "one-hour-precip", label: "1-Hr Precip", fullName: "1-Hour Precipitation", hint: "1-hour precipitation accumulation (QPE)"),
-    RadarProductOption(id: "storm-total-precip", label: "Storm Total", fullName: "Storm Total Precip", hint: "Storm total precipitation accumulation (RIDGE)")
+    RadarProductOption(id: "precip-type", label: "Precip Type", fullName: "Precipitation Type", hint: "Surface precipitation classification (MRMS)")
 ]
 
 struct RadarProductMenu: View {
     @EnvironmentObject var store: WeatherStore
-    var isHUD: Bool = false
 
     private var selectedOption: RadarProductOption {
         radarProducts.first(where: { $0.id == store.selectedRadarProduct }) ?? radarProducts[0]
@@ -77,7 +73,6 @@ private let radarCoverages: [RadarCoverageOption] = [
 
 struct RadarCoverageMenu: View {
     @EnvironmentObject var store: WeatherStore
-    var isHUD: Bool = false
 
     private var selectedOption: RadarCoverageOption {
         if store.currentRadarBBox != nil || store.selectedRadarRadius == 0 {
@@ -123,7 +118,6 @@ struct RadarPanelView: View {
     @EnvironmentObject var store: WeatherStore
     var fullScreen: Bool = false
     var flexibleHeight: Bool = false
-    @State private var recenterID: Int = 0
 
     private var formattedValidTime: String? {
         let iso: String
@@ -134,16 +128,18 @@ struct RadarPanelView: View {
         } else {
             return nil
         }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: iso) {
-            return date.formatted(date: .omitted, time: .shortened)
-        }
-        formatter.formatOptions = [.withInternetDateTime]
-        if let date = formatter.date(from: iso) {
-            return date.formatted(date: .omitted, time: .shortened)
+        if let date = WxDateFormatters.parseISO8601(iso) {
+            return WxDateFormatters.formatShortTime(date)
         }
         return iso
+    }
+
+    private var footerRadiusLabel: String {
+        let radius = store.radarPayload?.radiusKm ?? (store.selectedRadarRadius > 0 ? store.selectedRadarRadius : 200)
+        if store.currentRadarBBox != nil {
+            return "MRMS Sensor Array · Viewport (\(Int(round(radius))) km) · WGS84 Vector Overlay"
+        }
+        return "MRMS Sensor Array · \(Int(round(radius))) km Scan Radius · WGS84 Vector Overlay"
     }
 
     var body: some View {
@@ -168,9 +164,7 @@ struct RadarPanelView: View {
         ZStack(alignment: .top) {
             // 1. Edge-to-edge interactive MapKit radar view
             if let img = store.radarImage, let payload = store.radarPayload, payload.bbox != nil, payload.center != nil {
-                RadarMapView(payload: payload, image: img, recenterID: recenterID, onVisibleRadiusChanged: { visibleKm in
-                    handleVisibleRadiusChanged(visibleKm)
-                }, onBBoxNeedsUpdate: { newBBox in
+                RadarMapView(payload: payload, image: img, recenterID: store.radarViewportRevision, onBBoxNeedsUpdate: { newBBox in
                     Task { await store.refreshRadar(bbox: newBBox) }
                 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -228,14 +222,14 @@ struct RadarPanelView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     // Product Selector Menu
-                    RadarProductMenu(isHUD: true)
+                    RadarProductMenu()
 
                     // Coverage Scale Menu
-                    RadarCoverageMenu(isHUD: true)
+                    RadarCoverageMenu()
 
                     // Recenter button
                     Button {
-                        recenterID += 1
+                        Task { await store.recenterRadar() }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "scope")
@@ -249,41 +243,21 @@ struct RadarPanelView: View {
                         .foregroundStyle(WxGlassTheme.textPrimary)
                     }
                     .buttonStyle(.plain)
-
-                    // Refresh button
-                    Button {
-                        Task { await store.refreshRadar() }
-                    } label: {
-                        HStack(spacing: 4) {
-                            if store.isRadarLoading {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                            }
-                            Text(store.isRadarLoading ? "Refreshing…" : "Refresh")
-                        }
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5.5)
-                        .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.isRadarLoading)
-                    .help("Refresh NOAA MRMS radar telemetry now")
+                    .accessibilityIdentifier("wx.radar.recenter")
+                    .accessibilityLabel("Recenter Radar")
+                    .help("Recenter radar on target location (⌘L)")
 
                     Spacer()
 
                     // Retrieved timestamp readout
                     if let refreshed = store.lastRadarRefreshed {
                         TimelineView(.periodic(from: .now, by: 5.0)) { timeline in
-                            let seconds = max(0, Int(timeline.date.timeIntervalSince(refreshed)))
-                            let relText = seconds < 10 ? "just now" : (seconds < 60 ? "\(seconds)s ago" : "\(seconds/60)m ago")
+                            let relText = WxDateFormatters.relativeAgeText(from: refreshed, now: timeline.date)
                             HStack(spacing: 5) {
                                 Image(systemName: "clock.arrow.circlepath")
                                     .font(.system(size: 9))
                                     .foregroundStyle(WxGlassTheme.cyan)
-                                Text("\(refreshed.formatted(date: .omitted, time: .shortened)) (\(relText))")
+                                Text("\(WxDateFormatters.formatShortTime(refreshed)) (\(relText))")
                                     .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(WxGlassTheme.textSecondary)
                             }
@@ -401,20 +375,19 @@ struct RadarPanelView: View {
         VStack(alignment: .leading, spacing: 10) {
             // Product selector bar
             HStack(spacing: 8) {
-                RadarProductMenu(isHUD: false)
-                RadarCoverageMenu(isHUD: false)
+                RadarProductMenu()
+                RadarCoverageMenu()
 
                 Spacer(minLength: 4)
 
                 if let refreshed = store.lastRadarRefreshed {
                     TimelineView(.periodic(from: .now, by: 5.0)) { timeline in
-                        let seconds = max(0, Int(timeline.date.timeIntervalSince(refreshed)))
-                        let relText = seconds < 10 ? "just now" : (seconds < 60 ? "\(seconds)s ago" : "\(seconds/60)m ago")
+                        let relText = WxDateFormatters.relativeAgeText(from: refreshed, now: timeline.date)
                         HStack(spacing: 4) {
                             Image(systemName: "clock.arrow.circlepath")
                                 .font(.system(size: 8.5))
                                 .foregroundStyle(WxGlassTheme.cyan)
-                            Text("\(refreshed.formatted(date: .omitted, time: .shortened)) · \(relText)")
+                            Text("\(WxDateFormatters.formatShortTime(refreshed)) · \(relText)")
                                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(WxGlassTheme.textSecondary)
                                 .lineLimit(1)
@@ -424,28 +397,6 @@ struct RadarPanelView: View {
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                     }
                 }
-
-                Button {
-                    Task { await store.refreshRadar() }
-                } label: {
-                    HStack(spacing: 4) {
-                        if store.isRadarLoading {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                        }
-                        Text(store.isRadarLoading ? "Refreshing…" : "Refresh")
-                    }
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.cyan)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
-                }
-                .buttonStyle(.plain)
-                .disabled(store.isRadarLoading)
-                .help("Refresh NOAA MRMS radar telemetry now")
             }
 
             // Radar Map Display Area
@@ -455,9 +406,7 @@ struct RadarPanelView: View {
 
                 if let img = store.radarImage, let payload = store.radarPayload, payload.bbox != nil, payload.center != nil {
                     ZStack(alignment: .top) {
-                        RadarMapView(payload: payload, image: img, recenterID: recenterID, onVisibleRadiusChanged: { visibleKm in
-                            handleVisibleRadiusChanged(visibleKm)
-                        }, onBBoxNeedsUpdate: { newBBox in
+                        RadarMapView(payload: payload, image: img, recenterID: store.radarViewportRevision, onBBoxNeedsUpdate: { newBBox in
                             Task { await store.refreshRadar(bbox: newBBox) }
                         })
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -465,7 +414,7 @@ struct RadarPanelView: View {
                         // Floating frosted HUD controls
                         HStack {
                             Button {
-                                recenterID += 1
+                                Task { await store.recenterRadar() }
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "scope")
@@ -479,10 +428,13 @@ struct RadarPanelView: View {
                                 .foregroundStyle(WxGlassTheme.textPrimary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("wx.radar.recenter")
+                            .accessibilityLabel("Recenter Radar")
+                            .help("Recenter radar on target location (⌘L)")
 
                             Spacer()
 
-                            let isComp = (store.radarPayload?.isComposite ?? false) || store.selectedRadarRadius > 200
+                            let isComp = (store.radarPayload?.isComposite ?? false) || store.selectedRadarRadius > 200 || store.currentRadarBBox != nil
                             let stationList = store.radarPayload?.stations ?? []
                             HStack(spacing: 5) {
                                 Circle()
@@ -619,7 +571,7 @@ struct RadarPanelView: View {
 
                 scaleBarView
 
-                Text("MRMS Sensor Array · 200 km Scan Radius · WGS84 Vector Overlay")
+                Text(footerRadiusLabel)
                     .font(.system(size: 8.5, weight: .medium, design: .rounded))
                     .foregroundStyle(WxGlassTheme.textMuted)
             }
@@ -724,10 +676,6 @@ struct RadarPanelView: View {
             .overlay(nested.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
         }
     }
-
-    private func handleVisibleRadiusChanged(_ visibleKm: Double) {
-        // Viewport scale tracking is handled dynamically by map overlays
-    }
 }
 
 struct RadarTransportBar: View {
@@ -802,6 +750,7 @@ struct RadarTransportBar: View {
             }
             .buttonStyle(.plain)
             .disabled(!hasFrames)
+            .accessibilityLabel(store.isLoopPlaying ? "Pause Radar Loop" : "Play Radar Loop")
 
             // Step Backward Circular Pill
             Button {
@@ -816,6 +765,7 @@ struct RadarTransportBar: View {
             }
             .buttonStyle(.plain)
             .disabled(!hasFrames)
+            .accessibilityLabel("Previous Radar Frame")
 
             // Step Forward Circular Pill
             Button {
@@ -830,6 +780,7 @@ struct RadarTransportBar: View {
             }
             .buttonStyle(.plain)
             .disabled(!hasFrames)
+            .accessibilityLabel("Next Radar Frame")
 
             // Interactive Frame Timeline Ticks
             if hasFrames {
@@ -845,6 +796,8 @@ struct RadarTransportBar: View {
                                 .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isSelected)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Radar Frame \(f.label)")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
                 .padding(.horizontal, 4)
@@ -901,6 +854,7 @@ struct RadarTransportBar: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isRadarLoading)
+                .accessibilityLabel("Refresh Radar")
                 .help("Refresh NOAA MRMS radar telemetry now")
             }
 
@@ -919,6 +873,7 @@ struct RadarTransportBar: View {
                         .overlay(Capsule().strokeBorder(fast ? WxGlassTheme.cyan.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 0.8))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Loop Speed \(fast ? "2x" : "1x")")
             }
 
             // Export Scan Menu Capsule
