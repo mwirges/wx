@@ -3,8 +3,10 @@ package nws
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mwirges/wx/internal/cache"
@@ -373,5 +375,299 @@ func TestAlertsEmpty(t *testing.T) {
 	}
 	if len(alerts) != 0 {
 		t.Errorf("expected 0 alerts, got %d", len(alerts))
+	}
+}
+
+func TestCurrentConditions_BackfillFromRecentMETARAndBarometric(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/points/", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"gridId":              "IWX",
+				"gridX":               65,
+				"gridY":               47,
+				"forecast":            "http://" + r.Host + "/gridpoints/IWX/65,47/forecast",
+				"forecastHourly":      "http://" + r.Host + "/gridpoints/IWX/65,47/forecast/hourly",
+				"observationStations": "http://" + r.Host + "/gridpoints/IWX/65,47/stations",
+				"relativeLocation": map[string]any{
+					"properties": map[string]any{"city": "New Haven", "state": "IN"},
+				},
+			},
+		})
+	})
+	mux.HandleFunc("/gridpoints/IWX/65,47/stations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{"properties": map[string]any{"stationIdentifier": "KFWA", "name": "Fort Wayne Intl"}},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KFWA/observations/latest", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"station":            "KFWA",
+				"timestamp":          "2026-12-25T15:20:00Z",
+				"rawMessage":         "",
+				"textDescription":    "Mostly Clear",
+				"icon":               "https://api.weather.gov/icons/land/day/few?size=medium",
+				"temperature":        map[string]any{"value": -3.0, "unitCode": "wmoUnit:degC"},
+				"dewpoint":           map[string]any{"value": -9.0, "unitCode": "wmoUnit:degC"},
+				"relativeHumidity":   map[string]any{"value": 63.3, "unitCode": "wmoUnit:percent"},
+				"windSpeed":          map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+				"windGust":           map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+				"windDirection":      map[string]any{"value": nil, "unitCode": "wmoUnit:degree_(angle)"},
+				"windChill":          map[string]any{"value": nil, "unitCode": "wmoUnit:degC"},
+				"heatIndex":          map[string]any{"value": nil, "unitCode": "wmoUnit:degC"},
+				"seaLevelPressure":   map[string]any{"value": nil, "unitCode": "wmoUnit:Pa"},
+				"barometricPressure": map[string]any{"value": 101523.93, "unitCode": "wmoUnit:Pa"},
+				"visibility":         map[string]any{"value": 16093.44, "unitCode": "wmoUnit:m"},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KFWA/observations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{
+					"properties": map[string]any{
+						"timestamp":     "2026-12-25T14:54:00Z",
+						"rawMessage":    "KFWA 251454Z 24019G28KT 10SM FEW025 M04/M09 A2996 RMK AO2 PK WND 23028/1439",
+						"windSpeed":     map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+						"windGust":      map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+						"windDirection": map[string]any{"value": nil, "unitCode": "wmoUnit:degree_(angle)"},
+					},
+				},
+			},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL)
+	cond, err := p.CurrentConditions(context.Background(), location.Location{Lat: 41.07, Lon: -85.01, CountryCode: "US"}, cache.NewNoOp())
+	if err != nil {
+		t.Fatalf("CurrentConditions: %v", err)
+	}
+	if cond.WindKPH == nil || math.Abs(*cond.WindKPH-19*1.852) > 0.05 {
+		t.Errorf("WindKPH = %v, want %.3f", cond.WindKPH, 19*1.852)
+	}
+	if cond.WindGustKPH == nil || math.Abs(*cond.WindGustKPH-28*1.852) > 0.05 {
+		t.Errorf("WindGustKPH = %v, want %.3f", cond.WindGustKPH, 28*1.852)
+	}
+	if cond.WindDegrees == nil || *cond.WindDegrees != 240.0 {
+		t.Errorf("WindDegrees = %v, want 240.0", cond.WindDegrees)
+	}
+	if cond.PressureHPA == nil || math.Abs(*cond.PressureHPA-1015.2393) > 0.01 {
+		t.Errorf("PressureHPA = %v, want ~1015.24", cond.PressureHPA)
+	}
+	if cond.WindChillC == nil || *cond.WindChillC >= -3.0 {
+		t.Errorf("expected computed WindChillC < -3.0, got %v", cond.WindChillC)
+	}
+	if cond.FeelsLikeC == nil || *cond.FeelsLikeC != *cond.WindChillC {
+		t.Errorf("FeelsLikeC = %v, want equal to WindChillC %v", cond.FeelsLikeC, cond.WindChillC)
+	}
+}
+
+func TestCurrentConditions_RecoversGustFromOwnMETARWithoutExtraCall(t *testing.T) {
+	var listCalls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/points/", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"gridId":              "LOT",
+				"gridX":               65,
+				"gridY":               76,
+				"forecast":            "http://" + r.Host + "/gridpoints/LOT/65,76/forecast",
+				"forecastHourly":      "http://" + r.Host + "/gridpoints/LOT/65,76/forecast/hourly",
+				"observationStations": "http://" + r.Host + "/gridpoints/LOT/65,76/stations",
+			},
+		})
+	})
+	mux.HandleFunc("/gridpoints/LOT/65,76/stations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{"properties": map[string]any{"stationIdentifier": "KORD"}},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KORD/observations/latest", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"station":          "KORD",
+				"timestamp":        "2026-12-25T14:51:00Z",
+				"rawMessage":       "KORD 251451Z 26013G30KT 10SM FEW030 M06/M13 A2990",
+				"textDescription":  "Mostly Clear",
+				"icon":             "https://api.weather.gov/icons/land/day/few?size=medium",
+				"temperature":      map[string]any{"value": -5.6, "unitCode": "wmoUnit:degC"},
+				"dewpoint":         map[string]any{"value": -12.8, "unitCode": "wmoUnit:degC"},
+				"relativeHumidity": map[string]any{"value": 56.0, "unitCode": "wmoUnit:percent"},
+				"windSpeed":        map[string]any{"value": 24.12, "unitCode": "wmoUnit:km_h-1"},
+				"windGust":         map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+				"windDirection":    map[string]any{"value": 260.0, "unitCode": "wmoUnit:degree_(angle)"},
+				"seaLevelPressure": map[string]any{"value": 101360.0, "unitCode": "wmoUnit:Pa"},
+				"visibility":       map[string]any{"value": 16093.0, "unitCode": "wmoUnit:m"},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KORD/observations", func(w http.ResponseWriter, r *http.Request) {
+		listCalls.Add(1)
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL)
+	cond, err := p.CurrentConditions(context.Background(), location.Location{Lat: 41.97, Lon: -87.9, CountryCode: "US"}, cache.NewNoOp())
+	if err != nil {
+		t.Fatalf("CurrentConditions: %v", err)
+	}
+	if listCalls.Load() != 0 {
+		t.Errorf("expected 0 /observations list calls, got %d", listCalls.Load())
+	}
+	if cond.WindKPH == nil || *cond.WindKPH != 24.12 {
+		t.Errorf("WindKPH = %v, want 24.12", cond.WindKPH)
+	}
+	if cond.WindGustKPH == nil || math.Abs(*cond.WindGustKPH-30*1.852) > 0.05 {
+		t.Errorf("WindGustKPH = %v, want %.3f", cond.WindGustKPH, 30*1.852)
+	}
+}
+
+func TestCurrentConditions_GustOnlyLatestPreservesGustWhileBackfillingWind(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/points/", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"gridId":              "IWX",
+				"gridX":               65,
+				"gridY":               47,
+				"forecast":            "http://" + r.Host + "/gridpoints/IWX/65,47/forecast",
+				"observationStations": "http://" + r.Host + "/gridpoints/IWX/65,47/stations",
+			},
+		})
+	})
+	mux.HandleFunc("/gridpoints/IWX/65,47/stations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{"properties": map[string]any{"stationIdentifier": "KFWA"}},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KFWA/observations/latest", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"timestamp":          "2026-12-25T15:20:00Z",
+				"textDescription":    "Windy",
+				"temperature":        map[string]any{"value": -5.0, "unitCode": "wmoUnit:degC"},
+				"dewpoint":           map[string]any{"value": -9.0, "unitCode": "wmoUnit:degC"},
+				"relativeHumidity":   map[string]any{"value": 65.0, "unitCode": "wmoUnit:percent"},
+				"windSpeed":          map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+				"windGust":           map[string]any{"value": 42.588, "unitCode": "wmoUnit:km_h-1"},
+				"windDirection":      map[string]any{"value": nil, "unitCode": "wmoUnit:degree_(angle)"},
+				"barometricPressure": map[string]any{"value": 101422.0, "unitCode": "wmoUnit:Pa"},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KFWA/observations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{
+					"properties": map[string]any{
+						"timestamp":  "2026-12-25T14:54:00Z",
+						"rawMessage": "KFWA 251454Z 24019G28KT 10SM FEW025 M04/M09 A2996",
+					},
+				},
+			},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL)
+	cond, err := p.CurrentConditions(context.Background(), location.Location{Lat: 41.07, Lon: -85.01, CountryCode: "US"}, cache.NewNoOp())
+	if err != nil {
+		t.Fatalf("CurrentConditions: %v", err)
+	}
+	if cond.WindKPH == nil || math.Abs(*cond.WindKPH-19*1.852) > 0.05 {
+		t.Errorf("WindKPH = %v, want %.3f", cond.WindKPH, 19*1.852)
+	}
+	if cond.WindGustKPH == nil || math.Abs(*cond.WindGustKPH-42.588) > 0.01 {
+		t.Errorf("WindGustKPH = %v, want preserved 42.588", cond.WindGustKPH)
+	}
+	if cond.WindDegrees == nil || *cond.WindDegrees != 240.0 {
+		t.Errorf("WindDegrees = %v, want 240.0", cond.WindDegrees)
+	}
+}
+
+func TestCurrentConditions_IgnoresStaleBackfillAndUsesBackupStation(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/points/", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"gridId":              "IWX",
+				"gridX":               65,
+				"gridY":               47,
+				"forecast":            "http://" + r.Host + "/gridpoints/IWX/65,47/forecast",
+				"observationStations": "http://" + r.Host + "/gridpoints/IWX/65,47/stations",
+			},
+		})
+	})
+	mux.HandleFunc("/gridpoints/IWX/65,47/stations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{"properties": map[string]any{"stationIdentifier": "KFWA"}},
+				{"properties": map[string]any{"stationIdentifier": "KGWB"}},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KFWA/observations/latest", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"timestamp":          "2026-12-25T15:20:00Z",
+				"textDescription":    "Clear",
+				"temperature":        map[string]any{"value": -2.0, "unitCode": "wmoUnit:degC"},
+				"dewpoint":           map[string]any{"value": -8.0, "unitCode": "wmoUnit:degC"},
+				"relativeHumidity":   map[string]any{"value": 60.0, "unitCode": "wmoUnit:percent"},
+				"windSpeed":          map[string]any{"value": nil, "unitCode": "wmoUnit:km_h-1"},
+				"barometricPressure": map[string]any{"value": 101500.0, "unitCode": "wmoUnit:Pa"},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KFWA/observations", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"features": []map[string]any{
+				{
+					"properties": map[string]any{
+						"timestamp":  "2026-12-25T12:00:00Z", // > 2h stale
+						"rawMessage": "KFWA 251200Z 09050G60KT 10SM CLR",
+					},
+				},
+			},
+		})
+	})
+	mux.HandleFunc("/stations/KGWB/observations/latest", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"properties": map[string]any{
+				"timestamp":     "2026-12-25T15:15:00Z",
+				"windSpeed":     map[string]any{"value": 20.0, "unitCode": "wmoUnit:km_h-1"},
+				"windGust":      map[string]any{"value": 30.0, "unitCode": "wmoUnit:km_h-1"},
+				"windDirection": map[string]any{"value": 250.0, "unitCode": "wmoUnit:degree_(angle)"},
+			},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL)
+	cond, err := p.CurrentConditions(context.Background(), location.Location{Lat: 41.07, Lon: -85.01, CountryCode: "US"}, cache.NewNoOp())
+	if err != nil {
+		t.Fatalf("CurrentConditions: %v", err)
+	}
+	if cond.WindKPH == nil || *cond.WindKPH != 20.0 {
+		t.Errorf("WindKPH = %v, want 20.0 from backup station KGWB", cond.WindKPH)
+	}
+	if cond.WindGustKPH == nil || *cond.WindGustKPH != 30.0 {
+		t.Errorf("WindGustKPH = %v, want 30.0 from backup station KGWB", cond.WindGustKPH)
+	}
+	if cond.WindDegrees == nil || *cond.WindDegrees != 250.0 {
+		t.Errorf("WindDegrees = %v, want 250.0 from backup station KGWB", cond.WindDegrees)
 	}
 }

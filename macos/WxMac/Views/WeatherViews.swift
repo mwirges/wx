@@ -90,13 +90,18 @@ struct NowBlockView: View {
                 }
                 if let w = c?.windKph {
                     let dir = c?.windDirection.map { " \($0)" } ?? ""
-                    MetricChip(label: "Wind", value: String(format: "%.0f km/h%@", w, dir), symbol: "wind")
+                    let value = (popoverMetrics && (c?.windGustKph ?? 0) > 0)
+                        ? String(format: "%.0fG%.0f km/h%@", w, c?.windGustKph ?? 0, dir)
+                        : String(format: "%.0f km/h%@", w, dir)
+                    MetricChip(label: "Wind", value: value, symbol: "wind")
+                } else if let g = c?.windGustKph, g > 0 {
+                    MetricChip(label: "Gust", value: String(format: "%.0f km/h", g), symbol: "wind")
                 }
-                if !popoverMetrics, let g = c?.windGustKph {
+                if !popoverMetrics, let g = c?.windGustKph, g > 0 {
                     MetricChip(label: "Gust", value: String(format: "%.0f km/h", g), symbol: "wind")
                 }
                 if let f = c?.feelsLikeC {
-                    MetricChip(label: "Feels", value: String(format: "%.0f°", f), symbol: "thermometer.sun.fill")
+                    MetricChip(label: c?.feelsLikeLabel ?? "Feels", value: String(format: "%.0f°", f), symbol: "thermometer.sun.fill")
                 }
                 if let p = c?.pressureHpa {
                     MetricChip(label: "Pressure", value: String(format: "%.0f hPa", p), symbol: "gauge.with.dots.needle.bottom.50percent")
@@ -110,13 +115,18 @@ struct NowBlockView: View {
                 }
                 if let w = c?.windMph {
                     let dir = c?.windDirection.map { " \($0)" } ?? ""
-                    MetricChip(label: "Wind", value: String(format: "%.0f mph%@", w, dir), symbol: "wind")
+                    let value = (popoverMetrics && (c?.windGustMph ?? 0) > 0)
+                        ? String(format: "%.0fG%.0f mph%@", w, c?.windGustMph ?? 0, dir)
+                        : String(format: "%.0f mph%@", w, dir)
+                    MetricChip(label: "Wind", value: value, symbol: "wind")
+                } else if let g = c?.windGustMph, g > 0 {
+                    MetricChip(label: "Gust", value: String(format: "%.0f mph", g), symbol: "wind")
                 }
-                if !popoverMetrics, let g = c?.windGustMph {
+                if !popoverMetrics, let g = c?.windGustMph, g > 0 {
                     MetricChip(label: "Gust", value: String(format: "%.0f mph", g), symbol: "wind")
                 }
                 if let f = c?.feelsLikeF {
-                    MetricChip(label: "Feels", value: String(format: "%.0f°", f), symbol: "thermometer.sun.fill")
+                    MetricChip(label: c?.feelsLikeLabel ?? "Feels", value: String(format: "%.0f°", f), symbol: "thermometer.sun.fill")
                 }
                 if let p = c?.pressureInhg {
                     MetricChip(label: "Pressure", value: String(format: "%.2f inHg", p), symbol: "gauge.with.dots.needle.bottom.50percent")

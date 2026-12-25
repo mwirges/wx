@@ -124,7 +124,9 @@ func TestDirectJSONMatchesCLIRender(t *testing.T) {
 
 	loc := location.Location{DisplayName: "Fort Wayne, IN", Lat: 41.08, Lon: -85.14}
 	when := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
-	got, err = fetchDirect(context.Background(), "astro", loc, nil, when)
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err = fetchDirect(canceledCtx, "astro", loc, nil, when)
 	if err != nil {
 		t.Fatal(err)
 	}

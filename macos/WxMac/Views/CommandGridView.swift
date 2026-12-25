@@ -287,7 +287,7 @@ struct CommandGridView: View {
 
                             let feelsVal = isMetric ? cond.feelsLikeC : cond.feelsLikeF
                             if let fl = feelsVal {
-                                Text(String(format: "Feels %.0f°", fl))
+                                Text(String(format: "%@ %.0f°", cond.feelsLikeLabel, fl))
                                     .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                     .foregroundStyle(WxGlassTheme.textSecondary)
                             }
@@ -319,7 +319,15 @@ struct CommandGridView: View {
                         }
                         if let w = (isMetric ? cond.windKph : cond.windMph) {
                             let dir = cond.windDirection ?? ""
-                            metricPill(label: "WIND", value: String(format: "%@ %.0f %@", dir, w, isMetric ? "km/h" : "mph").trimmingCharacters(in: .whitespaces))
+                            let unit = isMetric ? "km/h" : "mph"
+                            if let g = (isMetric ? cond.windGustKph : cond.windGustMph), g > 0 {
+                                metricPill(label: "WIND", value: String(format: "%@ %.0fG%.0f %@", dir, w, g, unit).trimmingCharacters(in: .whitespaces))
+                            } else {
+                                metricPill(label: "WIND", value: String(format: "%@ %.0f %@", dir, w, unit).trimmingCharacters(in: .whitespaces))
+                            }
+                        } else if let g = (isMetric ? cond.windGustKph : cond.windGustMph), g > 0 {
+                            let unit = isMetric ? "km/h" : "mph"
+                            metricPill(label: "WIND", value: String(format: "G%.0f %@", g, unit))
                         }
                         if let pr = (isMetric ? cond.pressureHpa : cond.pressureInhg) {
                             metricPill(label: "BARO", value: String(format: isMetric ? "%.0f hPa" : "%.2f\"", pr))

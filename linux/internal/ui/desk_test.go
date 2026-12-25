@@ -1030,3 +1030,15 @@ func TestRadarTopicUpdateAndLegendControls(t *testing.T) {
 		t.Fatalf("popup not clamped: %v", pos)
 	}
 }
+
+func TestFeelsLikeTileLabel(t *testing.T) {
+	if got := feelsLikeTileLabel(map[string]any{"temperature_c": -3.0, "wind_chill_c": -11.0}); got != "Wind Chill" {
+		t.Fatalf("got %q, want Wind Chill", got)
+	}
+	if got := feelsLikeTileLabel(map[string]any{"temperature_c": 32.0, "heat_index_c": 39.0}); got != "Heat Index" {
+		t.Fatalf("got %q, want Heat Index", got)
+	}
+	if got := feelsLikeTileLabel(map[string]any{"temperature_c": 18.0, "feels_like_c": 18.0}); got != "Feels" {
+		t.Fatalf("got %q, want Feels", got)
+	}
+}

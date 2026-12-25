@@ -452,4 +452,50 @@ final class ConditionAndForecastTests: XCTestCase {
         window.orderOut(nil)
         return fitting
     }
+
+    func testConditionsFeelsLikeLabelAndGustDecoding() throws {
+        let chillJSON = """
+        {
+          "temperature_c": -3.0,
+          "temperature_f": 26.6,
+          "wind_chill_c": -11.0,
+          "wind_chill_f": 12.2,
+          "feels_like_c": -11.0,
+          "feels_like_f": 12.2,
+          "wind_mph": 22.0,
+          "wind_gust_mph": 32.0
+        }
+        """
+        let chill = try JSONDecoder().decode(Conditions.self, from: Data(chillJSON.utf8))
+        XCTAssertEqual(chill.windChillC, -11.0)
+        XCTAssertEqual(chill.windChillF, 12.2)
+        XCTAssertEqual(chill.windGustMph, 32.0)
+        XCTAssertEqual(chill.feelsLikeLabel, "Wind Chill")
+
+        let heatJSON = """
+        {
+          "temperature_c": 32.0,
+          "temperature_f": 89.6,
+          "heat_index_c": 39.0,
+          "heat_index_f": 102.2,
+          "feels_like_c": 39.0,
+          "feels_like_f": 102.2
+        }
+        """
+        let heat = try JSONDecoder().decode(Conditions.self, from: Data(heatJSON.utf8))
+        XCTAssertEqual(heat.heatIndexC, 39.0)
+        XCTAssertEqual(heat.heatIndexF, 102.2)
+        XCTAssertEqual(heat.feelsLikeLabel, "Heat Index")
+
+        let mildJSON = """
+        {
+          "temperature_c": 18.0,
+          "temperature_f": 64.4,
+          "feels_like_c": 18.0,
+          "feels_like_f": 64.4
+        }
+        """
+        let mild = try JSONDecoder().decode(Conditions.self, from: Data(mildJSON.utf8))
+        XCTAssertEqual(mild.feelsLikeLabel, "Feels")
+    }
 }

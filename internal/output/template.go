@@ -43,6 +43,16 @@ type TemplateConditions struct {
 	FeelsLikeF   *float64
 	FeelsLikeC   *float64
 
+	WindChill    *float64
+	WindChillStr string
+	WindChillF   *float64
+	WindChillC   *float64
+
+	HeatIndex    *float64
+	HeatIndexStr string
+	HeatIndexF   *float64
+	HeatIndexC   *float64
+
 	DewPoint    *float64
 	DewPointStr string
 	DewPointF   *float64
@@ -189,6 +199,32 @@ func BuildTemplateContext(data RenderData, opts RenderOptions) TemplateContext {
 				tc.Temp = tc.TempC
 			}
 			tc.TempStr = FormatTemp(*c.TempC, imperial)
+		}
+
+		if c.WindChillC != nil {
+			wcC := *c.WindChillC
+			wcF := CelsiusToFahrenheit(wcC)
+			tc.WindChillC = &wcC
+			tc.WindChillF = &wcF
+			if imperial {
+				tc.WindChill = &wcF
+			} else {
+				tc.WindChill = &wcC
+			}
+			tc.WindChillStr = FormatTemp(wcC, imperial)
+		}
+
+		if c.HeatIndexC != nil {
+			hiC := *c.HeatIndexC
+			hiF := CelsiusToFahrenheit(hiC)
+			tc.HeatIndexC = &hiC
+			tc.HeatIndexF = &hiF
+			if imperial {
+				tc.HeatIndex = &hiF
+			} else {
+				tc.HeatIndex = &hiC
+			}
+			tc.HeatIndexStr = FormatTemp(hiC, imperial)
 		}
 
 		fl := c.FeelsLikeC

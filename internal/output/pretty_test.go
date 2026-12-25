@@ -573,3 +573,80 @@ func TestRenderPretty_ForecastThenHourly(t *testing.T) {
 		t.Fatalf("hourly table was not capped:\n%s", text)
 	}
 }
+
+func TestRenderPretty_WindChillHeatIndexAndGustOnly(t *testing.T) {
+	t.Run("wind chill label and gust only", func(t *testing.T) {
+		temp := -3.0
+		wc := -11.0
+		gust := 42.0
+		data := RenderData{
+			Conditions: &models.CurrentConditions{
+				Location:      "New Haven, IN",
+				ObservedAt:    time.Now(),
+				TempC:         &temp,
+				WindChillC:    &wc,
+				FeelsLikeC:    &wc,
+				WindGustKPH:   &gust,
+				ConditionCode: "clear-day",
+			},
+		}
+		out := string(captureStdout(t, func() {
+			if err := renderPretty(data, RenderOptions{Units: "imperial"}); err != nil {
+				t.Fatalf("renderPretty: %v", err)
+			}
+		}))
+		if !strings.Contains(out, "(wind chill)") {
+			t.Errorf("expected '(wind chill)' label, got:\n%s", out)
+		}
+		if !strings.Contains(out, "Wind:") || !strings.Contains(out, "gusts 26 mph") {
+			t.Errorf("expected gust-only wind line, got:\n%s", out)
+		}
+	})
+
+	t.Run("heat index label", func(t *testing.T) {
+		temp := 32.0
+		hi := 39.0
+		data := RenderData{
+			Conditions: &models.CurrentConditions{
+				Location:      "Miami, FL",
+				ObservedAt:    time.Now(),
+				TempC:         &temp,
+				HeatIndexC:    &hi,
+				FeelsLikeC:    &hi,
+				ConditionCode: "clear-day",
+			},
+		}
+		out := string(captureStdout(t, func() {
+			if err := renderPretty(data, RenderOptions{Units: "imperial"}); err != nil {
+				t.Fatalf("renderPretty: %v", err)
+			}
+		}))
+		if !strings.Contains(out, "(heat index)") {
+			t.Errorf("expected '(heat index)' label, got:\n%s", out)
+		}
+	})
+
+	t.Run("zero gust hidden", func(t *testing.T) {
+		temp := 10.0
+		wind := 16.0
+		gust := 0.0
+		data := RenderData{
+			Conditions: &models.CurrentConditions{
+				Location:      "Denver, CO",
+				ObservedAt:    time.Now(),
+				TempC:         &temp,
+				WindKPH:       &wind,
+				WindGustKPH:   &gust,
+				ConditionCode: "clear-day",
+			},
+		}
+		out := string(captureStdout(t, func() {
+			if err := renderPretty(data, RenderOptions{Units: "imperial"}); err != nil {
+				t.Fatalf("renderPretty: %v", err)
+			}
+		}))
+		if strings.Contains(out, "gusts") {
+			t.Errorf("expected zero gusts to be omitted, got:\n%s", out)
+		}
+	})
+}

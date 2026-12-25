@@ -207,7 +207,7 @@ struct SurfaceView: View {
                             .foregroundStyle(WxGlassTheme.textPrimary)
                     }
                     if let feels = feelsLikeString(conditions) {
-                        Text("Feels \(feels)")
+                        Text("\(conditions?.feelsLikeLabel ?? "Feels") \(feels)")
                             .font(.system(size: 13.5, weight: .medium, design: .rounded))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                     }
@@ -641,11 +641,26 @@ struct SurfaceView: View {
     private func quickWind(_ c: Conditions?) -> String? {
         guard let c else { return nil }
         let dir = c.windDirection.map { " \($0)" } ?? ""
-        if store.units == "metric", let kph = c.windKph {
-            return String(format: "%.0f km/h%@", kph, dir)
+        if store.units == "metric" {
+            if let kph = c.windKph {
+                if let gust = c.windGustKph, gust > 0 {
+                    return String(format: "%.0fG%.0f km/h%@", kph, gust, dir)
+                }
+                return String(format: "%.0f km/h%@", kph, dir)
+            }
+            if let gust = c.windGustKph, gust > 0 {
+                return String(format: "Gusts %.0f km/h", gust)
+            }
+            return nil
         }
         if let mph = c.windMph {
+            if let gust = c.windGustMph, gust > 0 {
+                return String(format: "%.0fG%.0f mph%@", mph, gust, dir)
+            }
             return String(format: "%.0f mph%@", mph, dir)
+        }
+        if let gust = c.windGustMph, gust > 0 {
+            return String(format: "Gusts %.0f mph", gust)
         }
         return nil
     }

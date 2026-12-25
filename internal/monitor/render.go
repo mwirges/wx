@@ -286,17 +286,25 @@ func (m MonitorModel) renderConditions(w int) []string {
 		fl = output.FeelsLikeTemp(c.WindChillC, c.HeatIndexC)
 	}
 	if fl != nil {
-		slots[1] = styleLabel.Render("Feels like ") +
+		slot := styleLabel.Render("Feels like ") +
 			output.TempStyle(*fl, imperial).Render(output.FormatTemp(*fl, imperial))
+		if c.WindChillC != nil && (c.TempC == nil || *c.WindChillC < *c.TempC-0.5) {
+			slot += " " + styleLabel.Render("(wind chill)")
+		} else if c.HeatIndexC != nil && (c.TempC == nil || *c.HeatIndexC > *c.TempC+0.5) {
+			slot += " " + styleLabel.Render("(heat index)")
+		}
+		slots[1] = slot
 	}
 
 	// Slot 2: wind
 	if c.WindKPH != nil {
 		windStr := output.FormatWind(*c.WindKPH, c.WindDegrees, imperial)
-		if c.WindGustKPH != nil {
+		if c.WindGustKPH != nil && *c.WindGustKPH > 0 {
 			windStr += "  gusts " + output.FormatWindSpeed(*c.WindGustKPH, imperial)
 		}
 		slots[2] = styleLabel.Render("Wind: ") + styleValue.Render(windStr)
+	} else if c.WindGustKPH != nil && *c.WindGustKPH > 0 {
+		slots[2] = styleLabel.Render("Wind: ") + styleValue.Render("gusts "+output.FormatWindSpeed(*c.WindGustKPH, imperial))
 	}
 
 	// Slot 3: humidity + dew point

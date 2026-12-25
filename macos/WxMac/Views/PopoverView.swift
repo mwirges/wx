@@ -154,7 +154,8 @@ struct PopoverView: View {
                                     .foregroundStyle(WxGlassTheme.textPrimary)
 
                                 if let feels = feelsStr {
-                                    Text("Feels \(feels)")
+                                    let feelsPrefix = c?.feelsLikeLabel == "Wind Chill" ? "Chill" : "Feels"
+                                    Text("\(feelsPrefix) \(feels)")
                                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                         .foregroundStyle(WxGlassTheme.textSecondary)
                                 }
@@ -187,7 +188,13 @@ struct PopoverView: View {
                             }
                             if let w = c?.windKph {
                                 let dir = c?.windDirection.map { " \($0)" } ?? ""
-                                SNWMetricTile(label: "Wind", value: String(format: "%.0fkm/h%@", w, dir))
+                                if let g = c?.windGustKph, g > 0 {
+                                    SNWMetricTile(label: "Wind", value: String(format: "%.0fG%.0fkm/h%@", w, g, dir))
+                                } else {
+                                    SNWMetricTile(label: "Wind", value: String(format: "%.0fkm/h%@", w, dir))
+                                }
+                            } else if let g = c?.windGustKph, g > 0 {
+                                SNWMetricTile(label: "Gust", value: String(format: "%.0fkm/h", g))
                             }
                         } else {
                             if let dp = c?.dewPointF {
@@ -195,7 +202,13 @@ struct PopoverView: View {
                             }
                             if let w = c?.windMph {
                                 let dir = c?.windDirection.map { " \($0)" } ?? ""
-                                SNWMetricTile(label: "Wind", value: String(format: "%.0fmph%@", w, dir))
+                                if let g = c?.windGustMph, g > 0 {
+                                    SNWMetricTile(label: "Wind", value: String(format: "%.0fG%.0fmph%@", w, g, dir))
+                                } else {
+                                    SNWMetricTile(label: "Wind", value: String(format: "%.0fmph%@", w, dir))
+                                }
+                            } else if let g = c?.windGustMph, g > 0 {
+                                SNWMetricTile(label: "Gust", value: String(format: "%.0fmph", g))
                             }
                         }
                         if let astro = c?.astronomy ?? store.payload?.astronomy,

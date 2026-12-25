@@ -572,3 +572,47 @@ func TestRenderJSON_ForecastZeroCelsiusAndZeroFahrenheit(t *testing.T) {
 		t.Errorf("imperial 0°F period temperature_f = %v, want ~0.0", impRes.Forecast.Periods[1].TempF)
 	}
 }
+
+func TestRenderJSON_WindChillAndHeatIndex(t *testing.T) {
+	tempC := -3.0
+	wc := -11.0
+	hi := 38.0
+	data := RenderData{
+		Conditions: &models.CurrentConditions{
+			StationID:  "KFWA",
+			TempC:      &tempC,
+			WindChillC: &wc,
+			HeatIndexC: &hi,
+		},
+	}
+
+	out := captureStdout(t, func() {
+		if err := renderJSON(data, RenderOptions{Units: "imperial"}); err != nil {
+			t.Fatalf("renderJSON: %v", err)
+		}
+	})
+
+	var res struct {
+		Conditions struct {
+			WindChillC *float64 `json:"wind_chill_c"`
+			WindChillF *float64 `json:"wind_chill_f"`
+			HeatIndexC *float64 `json:"heat_index_c"`
+			HeatIndexF *float64 `json:"heat_index_f"`
+		} `json:"conditions"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if res.Conditions.WindChillC == nil || *res.Conditions.WindChillC != -11.0 {
+		t.Errorf("wind_chill_c = %v, want -11.0", res.Conditions.WindChillC)
+	}
+	if res.Conditions.WindChillF == nil || *res.Conditions.WindChillF < 12.1 || *res.Conditions.WindChillF > 12.3 {
+		t.Errorf("wind_chill_f = %v, want ~12.2", res.Conditions.WindChillF)
+	}
+	if res.Conditions.HeatIndexC == nil || *res.Conditions.HeatIndexC != 38.0 {
+		t.Errorf("heat_index_c = %v, want 38.0", res.Conditions.HeatIndexC)
+	}
+	if res.Conditions.HeatIndexF == nil || *res.Conditions.HeatIndexF < 100.3 || *res.Conditions.HeatIndexF > 100.5 {
+		t.Errorf("heat_index_f = %v, want ~100.4", res.Conditions.HeatIndexF)
+	}
+}

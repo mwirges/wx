@@ -131,7 +131,7 @@ func fillObservation(body *fyne.Container, st *store.Store) {
 		feelsKey = "feels_like_c"
 	}
 	if feels, ok := present.AsFloat(cond[feelsKey]); ok {
-		tiles = append(tiles, metricTile("Feels", fmt.Sprintf("%.0f°", feels)))
+		tiles = append(tiles, metricTile(feelsLikeTileLabel(cond), fmt.Sprintf("%.0f°", feels)))
 	}
 	if st.Units == "metric" {
 		if pressure, ok := present.AsFloat(cond["pressure_hpa"]); ok {
@@ -151,6 +151,19 @@ func fillObservation(body *fyne.Container, st *store.Store) {
 	if len(tiles) > 0 {
 		body.Add(container.NewGridWithColumns(3, tiles...))
 	}
+}
+
+// feelsLikeTileLabel labels the apparent temperature tile as Wind Chill or Heat Index
+// when those values diverge meaningfully from the air temperature.
+func feelsLikeTileLabel(cond map[string]any) string {
+	tempC, hasTemp := present.AsFloat(cond["temperature_c"])
+	if wc, ok := present.AsFloat(cond["wind_chill_c"]); ok && (!hasTemp || wc < tempC-0.5) {
+		return "Wind Chill"
+	}
+	if hi, ok := present.AsFloat(cond["heat_index_c"]); ok && (!hasTemp || hi > tempC+0.5) {
+		return "Heat Index"
+	}
+	return "Feels"
 }
 
 // windReadout is the Mac tile, "12 mph NW". The sentence form stays in WindLine.

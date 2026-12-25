@@ -267,6 +267,10 @@ struct Conditions: Decodable, Sendable {
     var conditionCode: String?
     var temperatureC: Double?
     var temperatureF: Double?
+    var windChillC: Double?
+    var windChillF: Double?
+    var heatIndexC: Double?
+    var heatIndexF: Double?
     var feelsLikeC: Double?
     var feelsLikeF: Double?
     var dewPointC: Double?
@@ -285,12 +289,32 @@ struct Conditions: Decodable, Sendable {
     var airQuality: AirQualityDTO?
     var nowcast: NowcastDTO?
 
+    var feelsLikeLabel: String {
+        if let wc = windChillC, temperatureC == nil || wc < temperatureC! - 0.5 {
+            return "Wind Chill"
+        }
+        if let wc = windChillF, temperatureF == nil || wc < temperatureF! - 1.0 {
+            return "Wind Chill"
+        }
+        if let hi = heatIndexC, temperatureC == nil || hi > temperatureC! + 0.5 {
+            return "Heat Index"
+        }
+        if let hi = heatIndexF, temperatureF == nil || hi > temperatureF! + 1.0 {
+            return "Heat Index"
+        }
+        return "Feels"
+    }
+
     enum CodingKeys: String, CodingKey {
         case station, location, description
         case observedAt = "observed_at"
         case conditionCode = "condition_code"
         case temperatureC = "temperature_c"
         case temperatureF = "temperature_f"
+        case windChillC = "wind_chill_c"
+        case windChillF = "wind_chill_f"
+        case heatIndexC = "heat_index_c"
+        case heatIndexF = "heat_index_f"
         case feelsLikeC = "feels_like_c"
         case feelsLikeF = "feels_like_f"
         case dewPointC = "dew_point_c"

@@ -46,6 +46,10 @@ type jsonConditions struct {
 
 	TempC      *float64 `json:"temperature_c,omitempty"`
 	TempF      *float64 `json:"temperature_f,omitempty"`
+	WindChillC *float64 `json:"wind_chill_c,omitempty"`
+	WindChillF *float64 `json:"wind_chill_f,omitempty"`
+	HeatIndexC *float64 `json:"heat_index_c,omitempty"`
+	HeatIndexF *float64 `json:"heat_index_f,omitempty"`
 	FeelsLikeC *float64 `json:"feels_like_c,omitempty"`
 	FeelsLikeF *float64 `json:"feels_like_f,omitempty"`
 
@@ -236,6 +240,24 @@ func buildJSONOutput(data RenderData, opts RenderOptions) jsonOutput {
 			if imperial {
 				tf := CelsiusToFahrenheit(tc)
 				jc.TempF = &tf
+			}
+		}
+
+		// Wind chill & heat index
+		if c.WindChillC != nil {
+			wcC := *c.WindChillC
+			jc.WindChillC = &wcC
+			if imperial {
+				wcF := CelsiusToFahrenheit(wcC)
+				jc.WindChillF = &wcF
+			}
+		}
+		if c.HeatIndexC != nil {
+			hiC := *c.HeatIndexC
+			jc.HeatIndexC = &hiC
+			if imperial {
+				hiF := CelsiusToFahrenheit(hiC)
+				jc.HeatIndexF = &hiF
 			}
 		}
 

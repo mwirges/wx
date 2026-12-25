@@ -272,3 +272,32 @@ func TestFormatShort_FreshnessAndFeelsLikeC(t *testing.T) {
 		t.Errorf("got %q, expected '20m ago'", got)
 	}
 }
+
+func TestFormatShort_GustOnlyAndZeroGust(t *testing.T) {
+	tempC := -3.0
+	gust := 42.0
+	got := FormatShort(RenderData{
+		Conditions: &models.CurrentConditions{
+			Location:    "New Haven, IN",
+			TempC:       &tempC,
+			WindGustKPH: &gust,
+		},
+	}, RenderOptions{Units: "imperial"})
+	if !strings.Contains(got, "gusts 26 mph") {
+		t.Errorf("got %q, expected 'gusts 26 mph'", got)
+	}
+
+	wind := 16.0
+	zero := 0.0
+	gotZero := FormatShort(RenderData{
+		Conditions: &models.CurrentConditions{
+			Location:    "Denver, CO",
+			TempC:       &tempC,
+			WindKPH:     &wind,
+			WindGustKPH: &zero,
+		},
+	}, RenderOptions{Units: "imperial"})
+	if strings.Contains(gotZero, "gusts") {
+		t.Errorf("got %q, expected zero gusts to be omitted", gotZero)
+	}
+}

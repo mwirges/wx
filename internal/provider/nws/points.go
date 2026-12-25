@@ -17,8 +17,9 @@ type gridInfo struct {
 	ForecastURL            string `json:"forecastUrl"`
 	ForecastHourlyURL      string `json:"forecastHourlyUrl"`
 	ObservationStationsURL string `json:"observationStationsUrl"`
-	StationID              string `json:"stationId"`
-	CityState              string `json:"cityState"` // from relativeLocation
+	StationID              string   `json:"stationId"`
+	BackupStationIDs       []string `json:"backupStationIds,omitempty"`
+	CityState              string   `json:"cityState"` // from relativeLocation
 }
 
 type pointsResponse struct {
@@ -91,6 +92,29 @@ func (p *Provider) getGridInfo(ctx context.Context, loc location.Location, c *ca
 		}
 	}
 
+	primaryStation := stations.Features[0].Properties.StationIdentifier
+	var backups []string
+	for _, feat := range stations.Features[1:] {
+		id := feat.Properties.StationIdentifier
+		if id == "" || id == primaryStation {
+			continue
+		}
+		dup := false
+		for _, b := range backups {
+			if b == id {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		backups = append(backups, id)
+		if len(backups) == 2 {
+			break
+		}
+	}
+
 	info = gridInfo{
 		GridID:                 pts.Properties.GridID,
 		GridX:                  pts.Properties.GridX,
@@ -98,7 +122,8 @@ func (p *Provider) getGridInfo(ctx context.Context, loc location.Location, c *ca
 		ForecastURL:            pts.Properties.Forecast,
 		ForecastHourlyURL:      pts.Properties.ForecastHourly,
 		ObservationStationsURL: pts.Properties.ObservationStations,
-		StationID:              stations.Features[0].Properties.StationIdentifier,
+		StationID:              primaryStation,
+		BackupStationIDs:       backups,
 		CityState:              cityState,
 	}
 

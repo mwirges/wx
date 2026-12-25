@@ -13,28 +13,193 @@ import (
 	"github.com/mwirges/wx/internal/models"
 )
 
+const maxObsBackfillAge = 2 * time.Hour
+
 type obsValue struct {
 	Value    *float64 `json:"value"`
 	UnitCode string   `json:"unitCode"`
 }
 
+type observationProperties struct {
+	Station            string   `json:"station"`
+	Timestamp          string   `json:"timestamp"`
+	RawMessage         string   `json:"rawMessage"`
+	TextDescription    string   `json:"textDescription"`
+	Icon               string   `json:"icon"`
+	Temperature        obsValue `json:"temperature"`
+	WindSpeed          obsValue `json:"windSpeed"`
+	WindDirection      obsValue `json:"windDirection"`
+	WindGust           obsValue `json:"windGust"`
+	RelativeHumidity   obsValue `json:"relativeHumidity"`
+	Dewpoint           obsValue `json:"dewpoint"`
+	WindChill          obsValue `json:"windChill"`
+	HeatIndex          obsValue `json:"heatIndex"`
+	SeaLevelPressure   obsValue `json:"seaLevelPressure"`
+	BarometricPressure obsValue `json:"barometricPressure"`
+	Visibility         obsValue `json:"visibility"`
+}
+
 type observationResponse struct {
-	Properties struct {
-		Station          string   `json:"station"`
-		Timestamp        string   `json:"timestamp"`
-		TextDescription  string   `json:"textDescription"`
-		Icon             string   `json:"icon"`
-		Temperature      obsValue `json:"temperature"`
-		WindSpeed        obsValue `json:"windSpeed"`
-		WindDirection    obsValue `json:"windDirection"`
-		WindGust         obsValue `json:"windGust"`
-		RelativeHumidity obsValue `json:"relativeHumidity"`
-		Dewpoint         obsValue `json:"dewpoint"`
-		WindChill        obsValue `json:"windChill"`
-		HeatIndex        obsValue `json:"heatIndex"`
-		SeaLevelPressure obsValue `json:"seaLevelPressure"`
-		Visibility       obsValue `json:"visibility"`
-	} `json:"properties"`
+	Properties observationProperties `json:"properties"`
+}
+
+type observationsListResponse struct {
+	Features []struct {
+		Properties observationProperties `json:"properties"`
+	} `json:"features"`
+}
+
+type extractedObs struct {
+	observedAt    time.Time
+	description   string
+	conditionCode string
+	tempC         *float64
+	windChillC    *float64
+	heatIndexC    *float64
+	dewPointC     *float64
+	humidityPct   *float64
+	windKPH       *float64
+	windGustKPH   *float64
+	windDegrees   *float64
+	pressureHPA   *float64
+	visibilityM   *float64
+}
+
+func obsSpeedKPH(v obsValue) *float64 {
+	if v.Value == nil {
+		return nil
+	}
+	val := *v.Value
+	switch v.UnitCode {
+	case "wmoUnit:m_s-1":
+		val *= 3.6
+	case "wmoUnit:kt", "wmoUnit:kn":
+		val *= 1.852
+	case "wmoUnit:mi_h-1":
+		val *= 1.60934
+	}
+	return &val
+}
+
+func obsTempC(v obsValue) *float64 {
+	if v.Value == nil {
+		return nil
+	}
+	val := *v.Value
+	if v.UnitCode == "wmoUnit:degF" {
+		val = (val - 32.0) * 5.0 / 9.0
+	}
+	return &val
+}
+
+func obsPressureHPA(slp, baro obsValue) *float64 {
+	chosen := slp
+	if chosen.Value == nil {
+		chosen = baro
+	}
+	if chosen.Value == nil {
+		return nil
+	}
+	val := *chosen.Value
+	if chosen.UnitCode != "wmoUnit:hPa" {
+		val /= 100.0
+	}
+	return &val
+}
+
+func extractObsFields(props observationProperties) extractedObs {
+	t, _ := time.Parse(time.RFC3339, props.Timestamp)
+	f := extractedObs{
+		observedAt:    t,
+		description:   props.TextDescription,
+		conditionCode: parseConditionCode(props.Icon),
+		tempC:         obsTempC(props.Temperature),
+		windChillC:    obsTempC(props.WindChill),
+		heatIndexC:    obsTempC(props.HeatIndex),
+		dewPointC:     obsTempC(props.Dewpoint),
+		humidityPct:   props.RelativeHumidity.Value,
+		windKPH:       obsSpeedKPH(props.WindSpeed),
+		windGustKPH:   obsSpeedKPH(props.WindGust),
+		windDegrees:   props.WindDirection.Value,
+		pressureHPA:   obsPressureHPA(props.SeaLevelPressure, props.BarometricPressure),
+		visibilityM:   props.Visibility.Value,
+	}
+
+	metarSpeed, metarGust, metarDir := parseMETARWind(props.RawMessage)
+	if f.windKPH == nil && metarSpeed != nil {
+		f.windKPH = metarSpeed
+		if f.windDegrees == nil && metarDir != nil {
+			f.windDegrees = metarDir
+		}
+		if f.windGustKPH == nil && metarGust != nil {
+			f.windGustKPH = metarGust
+		}
+	} else if f.windKPH != nil {
+		if f.windGustKPH == nil && metarGust != nil {
+			f.windGustKPH = metarGust
+		}
+		if f.windDegrees == nil && metarDir != nil {
+			f.windDegrees = metarDir
+		}
+	}
+
+	return f
+}
+
+func needsObsBackfill(f extractedObs) bool {
+	return f.windKPH == nil ||
+		f.tempC == nil ||
+		f.pressureHPA == nil ||
+		f.dewPointC == nil ||
+		f.humidityPct == nil ||
+		f.description == "" ||
+		(f.windKPH != nil && *f.windKPH > 0 && f.windDegrees == nil)
+}
+
+func withinBackfillWindow(primaryTime, candTime time.Time) bool {
+	if primaryTime.IsZero() || candTime.IsZero() {
+		return true
+	}
+	diff := primaryTime.Sub(candTime)
+	if diff > maxObsBackfillAge || diff < -5*time.Minute {
+		return false
+	}
+	return true
+}
+
+func backfillObs(dst *extractedObs, cand extractedObs) {
+	if dst.windKPH == nil && cand.windKPH != nil {
+		dst.windKPH = cand.windKPH
+		if dst.windDegrees == nil && cand.windDegrees != nil {
+			dst.windDegrees = cand.windDegrees
+		}
+		if dst.windGustKPH == nil && cand.windGustKPH != nil {
+			dst.windGustKPH = cand.windGustKPH
+		}
+	} else if dst.windKPH != nil && *dst.windKPH > 0 && dst.windDegrees == nil && cand.windDegrees != nil {
+		dst.windDegrees = cand.windDegrees
+	}
+	if dst.tempC == nil && cand.tempC != nil {
+		dst.tempC = cand.tempC
+	}
+	if dst.pressureHPA == nil && cand.pressureHPA != nil {
+		dst.pressureHPA = cand.pressureHPA
+	}
+	if dst.dewPointC == nil && cand.dewPointC != nil {
+		dst.dewPointC = cand.dewPointC
+	}
+	if dst.humidityPct == nil && cand.humidityPct != nil {
+		dst.humidityPct = cand.humidityPct
+	}
+	if dst.description == "" && cand.description != "" {
+		dst.description = cand.description
+	}
+	if dst.conditionCode == "" && cand.conditionCode != "" {
+		dst.conditionCode = cand.conditionCode
+	}
+	if dst.visibilityM == nil && cand.visibilityM != nil {
+		dst.visibilityM = cand.visibilityM
+	}
 }
 
 // CurrentConditions fetches the latest observation from the nearest station.
@@ -58,47 +223,85 @@ func (p *Provider) CurrentConditions(ctx context.Context, loc location.Location,
 		return nil, fmt.Errorf("nws: current conditions: %w", err)
 	}
 
-	t, _ := time.Parse(time.RFC3339, obs.Properties.Timestamp)
+	primary := extractObsFields(obs.Properties)
+
+	if needsObsBackfill(primary) {
+		listURL := fmt.Sprintf("%s/stations/%s/observations?limit=12", p.client.baseURL, grid.StationID)
+		var list observationsListResponse
+		if err := p.client.get(ctx, listURL, &list); err == nil {
+			for _, feat := range list.Features {
+				cand := extractObsFields(feat.Properties)
+				if !withinBackfillWindow(primary.observedAt, cand.observedAt) {
+					continue
+				}
+				backfillObs(&primary, cand)
+				if !needsObsBackfill(primary) {
+					break
+				}
+			}
+		}
+	}
+
+	if (primary.windKPH == nil || primary.tempC == nil) && len(grid.BackupStationIDs) > 0 {
+		for _, backupID := range grid.BackupStationIDs {
+			backupURL := fmt.Sprintf("%s/stations/%s/observations/latest", p.client.baseURL, backupID)
+			var backupObs observationResponse
+			if err := p.client.get(ctx, backupURL, &backupObs); err != nil {
+				continue
+			}
+			cand := extractObsFields(backupObs.Properties)
+			if !withinBackfillWindow(primary.observedAt, cand.observedAt) {
+				continue
+			}
+			if primary.windKPH == nil && cand.windKPH != nil {
+				primary.windKPH = cand.windKPH
+				if primary.windDegrees == nil && cand.windDegrees != nil {
+					primary.windDegrees = cand.windDegrees
+				}
+				if primary.windGustKPH == nil && cand.windGustKPH != nil {
+					primary.windGustKPH = cand.windGustKPH
+				}
+			}
+			if primary.tempC == nil && cand.tempC != nil {
+				primary.tempC = cand.tempC
+			}
+			if primary.windKPH != nil && primary.tempC != nil {
+				break
+			}
+		}
+	}
 
 	displayName := loc.DisplayName
 	if grid.CityState != "" {
 		displayName = grid.CityState
 	}
 
-	// seaLevelPressure is in Pascals; convert to hPa (÷100).
-	var pressureHPA *float64
-	if obs.Properties.SeaLevelPressure.Value != nil {
-		v := *obs.Properties.SeaLevelPressure.Value / 100
-		pressureHPA = &v
-	}
-
-	// NWS observations report temperature in Celsius (wmoUnit:degC),
-	// wind speed in km/h (wmoUnit:km_h-1), and visibility in meters.
 	cond = models.CurrentConditions{
 		StationID:     grid.StationID,
 		StationName:   grid.StationID,
-		ObservedAt:    t,
+		ObservedAt:    primary.observedAt,
 		Location:      displayName,
-		Description:   obs.Properties.TextDescription,
-		ConditionCode: parseConditionCode(obs.Properties.Icon),
+		Description:   primary.description,
+		ConditionCode: primary.conditionCode,
 
-		TempC:      obs.Properties.Temperature.Value,
-		WindChillC: obs.Properties.WindChill.Value,
-		HeatIndexC: obs.Properties.HeatIndex.Value,
-		FeelsLikeC: models.ComputeFeelsLike(obs.Properties.WindChill.Value, obs.Properties.HeatIndex.Value),
+		TempC:      primary.tempC,
+		WindChillC: primary.windChillC,
+		HeatIndexC: primary.heatIndexC,
+		FeelsLikeC: models.ComputeFeelsLike(primary.windChillC, primary.heatIndexC),
 
-		DewPointC:   obs.Properties.Dewpoint.Value,
-		HumidityPct: obs.Properties.RelativeHumidity.Value,
+		DewPointC:   primary.dewPointC,
+		HumidityPct: primary.humidityPct,
 
-		WindKPH:     obs.Properties.WindSpeed.Value,
-		WindGustKPH: obs.Properties.WindGust.Value,
-		WindDegrees: obs.Properties.WindDirection.Value,
+		WindKPH:     primary.windKPH,
+		WindGustKPH: primary.windGustKPH,
+		WindDegrees: primary.windDegrees,
 
-		PressureHPA: pressureHPA,
-		VisibilityM: obs.Properties.Visibility.Value,
+		PressureHPA: primary.pressureHPA,
+		VisibilityM: primary.visibilityM,
 	}
+	cond.PopulateFeelsLike()
 
-	astroTime := t
+	astroTime := primary.observedAt
 	if astroTime.IsZero() {
 		astroTime = time.Now()
 	}

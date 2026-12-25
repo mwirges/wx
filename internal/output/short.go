@@ -70,10 +70,12 @@ func FormatShort(data RenderData, opts RenderOptions) string {
 		// 2. Wind
 		if c.WindKPH != nil {
 			wStr := FormatWind(*c.WindKPH, c.WindDegrees, imperial)
-			if c.WindGustKPH != nil {
+			if c.WindGustKPH != nil && *c.WindGustKPH > 0 {
 				wStr += fmt.Sprintf(" (gusts %s)", FormatWindSpeed(*c.WindGustKPH, imperial))
 			}
 			parts = append(parts, wStr)
+		} else if c.WindGustKPH != nil && *c.WindGustKPH > 0 {
+			parts = append(parts, fmt.Sprintf("gusts %s", FormatWindSpeed(*c.WindGustKPH, imperial)))
 		}
 
 		// 3. Humidity & Precipitation

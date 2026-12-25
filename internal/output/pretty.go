@@ -96,16 +96,24 @@ func renderPrettyTo(w io.Writer, data RenderData, opts RenderOptions) error {
 		if fl != nil {
 			label := styleLabel.Render("Feels like")
 			val := TempStyle(*fl, imperial).Render(FormatTemp(*fl, imperial))
-			contents[1] = label + " " + val
+			slot := label + " " + val
+			if c.WindChillC != nil && (c.TempC == nil || *c.WindChillC < *c.TempC-0.5) {
+				slot += " " + styleLabel.Render("(wind chill)")
+			} else if c.HeatIndexC != nil && (c.TempC == nil || *c.HeatIndexC > *c.TempC+0.5) {
+				slot += " " + styleLabel.Render("(heat index)")
+			}
+			contents[1] = slot
 		}
 
 		// Slot 2: wind (with optional gusts)
 		if c.WindKPH != nil {
 			windStr := FormatWind(*c.WindKPH, c.WindDegrees, imperial)
-			if c.WindGustKPH != nil {
+			if c.WindGustKPH != nil && *c.WindGustKPH > 0 {
 				windStr += ", gusts " + FormatWindSpeed(*c.WindGustKPH, imperial)
 			}
 			contents[2] = styleLabel.Render("Wind:") + " " + styleValue.Render(windStr)
+		} else if c.WindGustKPH != nil && *c.WindGustKPH > 0 {
+			contents[2] = styleLabel.Render("Wind:") + " " + styleValue.Render("gusts "+FormatWindSpeed(*c.WindGustKPH, imperial))
 		}
 
 		// Slot 3: humidity + dew point

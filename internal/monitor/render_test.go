@@ -385,3 +385,25 @@ func TestView_SplitWithLiveRadarNeverExceedsTerminalWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderConditions_WindChillAndGustOnly(t *testing.T) {
+	temp := -3.0
+	wc := -11.0
+	gust := 42.0
+	m := New(MonitorConfig{Imperial: true}, testLoc())
+	m.conditions = &models.CurrentConditions{
+		TempC:         &temp,
+		WindChillC:    &wc,
+		FeelsLikeC:    &wc,
+		WindGustKPH:   &gust,
+		ConditionCode: "clear-day",
+	}
+
+	joined := strings.Join(m.renderConditions(80), "\n")
+	if !strings.Contains(joined, "(wind chill)") {
+		t.Errorf("expected '(wind chill)' label, got:\n%s", joined)
+	}
+	if !strings.Contains(joined, "Wind:") || !strings.Contains(joined, "gusts 26 mph") {
+		t.Errorf("expected gust-only wind line, got:\n%s", joined)
+	}
+}
