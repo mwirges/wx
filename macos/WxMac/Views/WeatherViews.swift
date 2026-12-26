@@ -66,9 +66,11 @@ struct NowBlockView: View {
                         .foregroundStyle(WxGlassTheme.textSecondary)
                 }
 
-                if let station = c?.station, let observed = c?.observedAt {
-                    Text("STATION \(station.uppercased()) · \(observed)")
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                if let station = c?.station {
+                    let localTime = WxDateFormatters.formatIsoShortTime(c?.observedAt)
+                    let label = localTime.map { "\(station.uppercased()) · Updated \($0)" } ?? station.uppercased()
+                    Text(label)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textMuted)
                 }
             }
@@ -568,13 +570,13 @@ struct ControlsBar: View {
                 if err == LocationManagerError.accessOffMessage {
                     locationAccessOffNotice
                 } else {
-                    Text("// ALERT: \(err)")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    Text(err)
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(WxGlassTheme.conditionRed)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .ignore)
                         .accessibilityIdentifier("wx.location-alert")
-                        .accessibilityLabel("// ALERT: \(err)")
+                        .accessibilityLabel(err)
                 }
             } else if let warn = store.payload?.warning, !warn.isEmpty {
                 Text(warn)

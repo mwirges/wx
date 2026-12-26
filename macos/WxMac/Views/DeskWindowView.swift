@@ -141,7 +141,38 @@ struct DeskWindowView: View {
         }
         .frame(minWidth: 520, idealWidth: 940, maxWidth: .infinity, minHeight: 600, idealHeight: 760, maxHeight: .infinity)
         .background(WarpGlassBackground(regime: currentRegime))
-        .preferredColorScheme(.dark)
+        .overlay(alignment: .bottom) {
+            if let banner = store.undoBanner {
+                HStack(spacing: 12) {
+                    Text(banner.message)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
+                    Button("Undo") {
+                        store.undoLastAction()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(WxGlassTheme.cyan)
+                    Button {
+                        store.dismissUndoBanner()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.22), radius: 12, y: 4)
+                .padding(.bottom, 16)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("wx.undo-banner")
+            }
+        }
         .onAppear {
             if (store.selectedDeskTab == .dual || store.selectedDeskTab == .radar) && store.radarImage == nil && !store.isRadarLoading {
                 Task { await store.refreshRadar() }
@@ -410,14 +441,14 @@ struct DeskWindowView: View {
                 }
                 .padding(.horizontal, 6)
             } else {
-                Text("// ALERT: \(err)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                Text(err)
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(WxGlassTheme.conditionRed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 6)
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("wx.location-alert")
-                    .accessibilityLabel("// ALERT: \(err)")
+                    .accessibilityLabel(err)
             }
         } else if let warn = store.payload?.warning, !warn.isEmpty {
             Text(warn)

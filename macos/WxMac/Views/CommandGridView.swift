@@ -175,7 +175,11 @@ struct CommandGridView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(WxGlassTheme.cyan)
 
-            TextField("Pin station to grid (e.g. Fort Wayne, IN · 46802 · KORD)…", text: $newLocationText)
+            TextField(
+                "Station",
+                text: $newLocationText,
+                prompt: Text("City, ST, ZIP, or station ID").foregroundStyle(WxGlassTheme.textMuted)
+            )
                 .textFieldStyle(.plain)
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(WxGlassTheme.textPrimary)

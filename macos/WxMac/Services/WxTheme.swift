@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - WxGlass v2 Design System (Direction A: Enterprise Liquid Glass)
 
@@ -65,7 +68,53 @@ enum WxAtmosphereRegime: String, CaseIterable, Sendable {
 }
 
 enum WxGlassTheme {
-    // Core Luminous Telemetry Accents (Starfleet Bridge DNA)
+    #if os(macOS)
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+            let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+            let b = CGFloat(hex & 0xFF) / 255.0
+            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
+        })
+    }
+
+    // Neutral Apple Dark + Light Semantic Surfaces (Style & UX Guide v1.0)
+    static let surfaceCanvas = adaptive(light: 0xF2F2F7, dark: 0x1C1C1E)
+    static let surfaceNavigation = adaptive(light: 0xF6F6F8, dark: 0x242426)
+    static let surfaceCard = adaptive(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let surfaceGrouped = adaptive(light: 0xF2F2F7, dark: 0x242426)
+    static let surfaceDivider = adaptive(light: 0xD8D8DC, dark: 0x3A3A3C)
+
+    // Semantic Accents & Status Pairs
+    static let cyan = adaptive(light: 0x006C85, dark: 0x38E1FF)
+    static let cyanSoft = adaptive(light: 0x0056CC, dark: 0x64B5FF)
+    static let periwinkle = adaptive(light: 0x3B5BDB, dark: 0x9AAEFF)
+    static let gold = adaptive(light: 0x9A5B00, dark: 0xFFB340)
+    static let amber = adaptive(light: 0x9A5B00, dark: 0xFFB340)
+    static let conditionRed = adaptive(light: 0xB3261E, dark: 0xFF6961)
+    static let nominalGreen = adaptive(light: 0x14692C, dark: 0x30D158)
+
+    static let activityText = adaptive(light: 0x0056CC, dark: 0x64B5FF)
+    static let activityFill = adaptive(light: 0xE0EFFF, dark: 0x1A3453)
+    static let waitingText = adaptive(light: 0x9A5B00, dark: 0xFFB340)
+    static let waitingFill = adaptive(light: 0xFFF0D8, dark: 0x503A1D)
+    static let nominalFill = adaptive(light: 0xE3F7E8, dark: 0x213E2C)
+    static let warningBannerFill = Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255)
+
+    // WCAG AA Compliant Adaptive Text Hierarchy
+    static let textPrimary = adaptive(light: 0x1D1D1F, dark: 0xF5F5F7)
+    static let textHeaderMeta = adaptive(light: 0x3A3A3D, dark: 0xD0D0D4)
+    static let textSecondary = adaptive(light: 0x5A5A5F, dark: 0xA1A1A6)
+    static let textMuted = adaptive(light: 0x6E6E73, dark: 0x98989D)
+    #else
+    // Core Luminous Telemetry Accents (iOS Atmospheric Liquid Glass — unchanged)
+    static let surfaceCanvas = Color(red: 0x06 / 255, green: 0x0C / 255, blue: 0x18 / 255)
+    static let surfaceNavigation = Color(red: 0x08 / 255, green: 0x12 / 255, blue: 0x24 / 255)
+    static let surfaceCard = Color(red: 0x0C / 255, green: 0x18 / 255, blue: 0x2E / 255).opacity(0.42)
+    static let surfaceGrouped = Color.white.opacity(0.06)
+    static let surfaceDivider = Color.white.opacity(0.14)
+
     static let cyan = Color(red: 0x38 / 255, green: 0xE1 / 255, blue: 0xFF / 255)
     static let cyanSoft = Color(red: 0x7C / 255, green: 0xEC / 255, blue: 0xFF / 255)
     static let periwinkle = Color(red: 0x9A / 255, green: 0xAE / 255, blue: 0xFF / 255)
@@ -74,10 +123,19 @@ enum WxGlassTheme {
     static let conditionRed = Color(red: 0xFF / 255, green: 0x3B / 255, blue: 0x56 / 255)
     static let nominalGreen = Color(red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255)
 
+    static let activityText = Color(red: 0x64 / 255, green: 0xB5 / 255, blue: 0xFF / 255)
+    static let activityFill = Color(red: 0x1A / 255, green: 0x34 / 255, blue: 0x53 / 255)
+    static let waitingText = amber
+    static let waitingFill = amber.opacity(0.18)
+    static let nominalFill = nominalGreen.opacity(0.18)
+    static let warningBannerFill = Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255)
+
     // WCAG AA Compliant Text Hierarchy over Translucent Dark Glass
     static let textPrimary = Color(red: 0xF3 / 255, green: 0xF8 / 255, blue: 0xFF / 255)
+    static let textHeaderMeta = Color(red: 0xD0 / 255, green: 0xD8 / 255, blue: 0xE6 / 255)
     static let textSecondary = Color(red: 0xB4 / 255, green: 0xC5 / 255, blue: 0xDF / 255)
     static let textMuted = Color(red: 0x8C / 255, green: 0xA1 / 255, blue: 0xC1 / 255)
+    #endif
 
     // Concentric Continuous Radii: R_inner = max(10, R_outer - cardPadding)
     static let cardPadding: CGFloat = 12
@@ -90,16 +148,16 @@ enum WxGlassTheme {
         case .curvedLCARS: return 28
         }
         #else
-        switch direction {
-        case .enterpriseGlass: return 20
-        case .atmosphericHorizon: return 24
-        case .curvedLCARS: return 24
-        }
+        return 12
         #endif
     }
 
     static func nestedRadius(for direction: WxGlassDirection = .enterpriseGlass) -> CGFloat {
-        max(10, cardRadius(for: direction) - cardPadding)
+        #if os(iOS)
+        return max(10, cardRadius(for: direction) - cardPadding)
+        #else
+        return 8
+        #endif
     }
 
     static func cardShape(for direction: WxGlassDirection = .enterpriseGlass) -> RoundedRectangle {
@@ -111,6 +169,9 @@ enum WxGlassTheme {
     }
 
     static func cardTintOverlay(for direction: WxGlassDirection = .enterpriseGlass) -> Color {
+        #if os(macOS)
+        return surfaceCard
+        #else
         switch direction {
         case .enterpriseGlass:
             return Color(red: 0x0C / 255, green: 0x18 / 255, blue: 0x2E / 255).opacity(0.42)
@@ -119,10 +180,15 @@ enum WxGlassTheme {
         case .curvedLCARS:
             return Color(red: 0x0A / 255, green: 0x12 / 255, blue: 0x26 / 255).opacity(0.54)
         }
+        #endif
     }
 
     static func pillTintOverlay() -> Color {
-        Color(red: 0x08 / 255, green: 0x12 / 255, blue: 0x24 / 255).opacity(0.58)
+        #if os(macOS)
+        return surfaceGrouped
+        #else
+        return Color(red: 0x08 / 255, green: 0x12 / 255, blue: 0x24 / 255).opacity(0.58)
+        #endif
     }
 
     static func specularRim(accent: Color = cyan, direction: WxGlassDirection = .enterpriseGlass) -> LinearGradient {
@@ -325,8 +391,8 @@ struct WxGlassCard<Content: View>: View {
     @ScaledMetric(relativeTo: .caption) private var kickerSize: CGFloat = 11.5
     @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 10.5
     #else
-    @ScaledMetric(relativeTo: .caption) private var kickerSize: CGFloat = 10.5
-    @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 10.0
+    @ScaledMetric(relativeTo: .caption) private var kickerSize: CGFloat = 11.0
+    @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 11.0
     #endif
 
     init(
@@ -347,6 +413,43 @@ struct WxGlassCard<Content: View>: View {
         let shape = WxGlassTheme.cardShape(for: direction)
         let pad = WxGlassTheme.cardPadding
 
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 10) {
+            if title != nil || tag != nil {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 6, height: 6)
+
+                    if let title {
+                        Text(title)
+                            .font(.system(size: min(kickerSize, 16), weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.textHeaderMeta)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let tag, !tag.isEmpty {
+                        Text(tag)
+                            .font(.system(size: min(tagSize, 14), weight: .medium, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(WxGlassTheme.surfaceGrouped))
+                            .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
+                    }
+                }
+            }
+
+            content
+        }
+        .padding(pad)
+        .background(WxGlassTheme.surfaceCard, in: shape)
+        .overlay(shape.strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
+        .clipShape(shape)
+        #else
         VStack(alignment: .leading, spacing: 10) {
             if title != nil || tag != nil {
                 HStack(spacing: 7) {
@@ -397,6 +500,7 @@ struct WxGlassCard<Content: View>: View {
         }
         .clipShape(shape)
         .shadow(color: Color.black.opacity(0.32), radius: 16, x: 0, y: 8)
+        #endif
     }
 }
 
@@ -456,8 +560,8 @@ struct WxSensorCapsule: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, compact ? 9 : 11)
         .padding(.vertical, compact ? 7 : 9)
-        .background(Color.white.opacity(0.06), in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+        .background(WxGlassTheme.surfaceGrouped, in: shape)
+        .overlay(shape.strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
         .clipShape(shape)
     }
 }
@@ -601,6 +705,18 @@ struct WxSolarOrbitGraph: View {
 
 extension View {
     func wxFrostedCapsule(accent: Color = WxGlassTheme.cyan, active: Bool = false) -> some View {
+        #if os(macOS)
+        self
+            .background(
+                Capsule().fill(active ? accent.opacity(0.16) : WxGlassTheme.surfaceGrouped)
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    active ? accent : WxGlassTheme.surfaceDivider,
+                    lineWidth: 1
+                )
+            )
+        #else
         self
             .background {
                 ZStack {
@@ -614,6 +730,7 @@ extension View {
                     lineWidth: active ? 1.1 : 0.8
                 )
             )
+        #endif
     }
 }
 
@@ -829,6 +946,9 @@ struct WarpGlassBackground: View {
     var regime: WxAtmosphereRegime = .clearDay
 
     var body: some View {
+        #if os(macOS)
+        WxGlassTheme.surfaceCanvas.ignoresSafeArea()
+        #else
         ZStack {
             WxAtmosphereCanvas(regime: regime)
             Rectangle()
@@ -836,6 +956,7 @@ struct WarpGlassBackground: View {
                 .opacity(0.22)
                 .ignoresSafeArea()
         }
+        #endif
     }
 }
 

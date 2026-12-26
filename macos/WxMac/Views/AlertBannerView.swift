@@ -103,9 +103,6 @@ struct AlertBannerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("alert-banner")
-        .overlay(alignment: .topLeading) {
-            kindToken(kind)
-        }
         .accessibilityElement(children: .contain)
         .popover(isPresented: $showDetails, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
             AlertBannerDetailView()
@@ -126,6 +123,7 @@ struct AlertBannerView: View {
                 .tracking(0.3)
                 .lineLimit(1)
                 .layoutPriority(1)
+                .accessibilityIdentifier(kind.accessibilityID)
 
             if let expiry = expiryText(alert.expires) {
                 Text("EXPIRES \(expiry.uppercased())")
@@ -155,51 +153,19 @@ struct AlertBannerView: View {
             .padding(.vertical, 3.5)
             .background(Color.white.opacity(isWarning ? 0.18 : 0.08), in: Capsule())
         }
-        .foregroundStyle(isWarning ? Color.white : WxGlassTheme.amber)
+        .foregroundStyle(isWarning ? Color.white : WxGlassTheme.waitingText)
         .padding(.horizontal, 14)
         .padding(.vertical, 8.5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                shape.fill(.ultraThinMaterial)
-                if isWarning {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [WxGlassTheme.conditionRed.opacity(0.92), WxGlassTheme.conditionRed.opacity(0.72)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                } else {
-                    shape.fill(WxGlassTheme.amber.opacity(0.16))
-                }
-            }
-        }
+        .background(isWarning ? WxGlassTheme.warningBannerFill : WxGlassTheme.waitingFill, in: shape)
         .overlay {
             shape.strokeBorder(
-                isWarning ? Color.white.opacity(0.34) : WxGlassTheme.amber.opacity(0.75),
-                lineWidth: isWarning ? 1.0 : 1.5
+                isWarning ? WxGlassTheme.warningBannerFill : WxGlassTheme.waitingText.opacity(0.6),
+                lineWidth: 1.0
             )
         }
         .clipShape(shape)
-        .shadow(
-            color: (isWarning ? WxGlassTheme.conditionRed : WxGlassTheme.amber).opacity(0.28),
-            radius: 12,
-            y: 4
-        )
         .contentShape(shape)
-    }
-
-    /// Child element so XCUITest can query the kind without scrolling the banner away.
-    private func kindToken(_ kind: AlertBannerKind) -> some View {
-        Text(kind.accessibilityID)
-            .font(.system(size: 1))
-            .frame(width: 12, height: 12)
-            .clipped()
-            .accessibilityElement(children: .ignore)
-            .accessibilityIdentifier(kind.accessibilityID)
-            .accessibilityLabel(kind.accessibilityID)
-            .allowsHitTesting(false)
     }
 }
 
@@ -213,10 +179,9 @@ struct AlertBannerDetailView: View {
                 Circle()
                     .fill(WxGlassTheme.conditionRed)
                     .frame(width: 6, height: 6)
-                Text("ACTIVE ALERTS")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .tracking(0.5)
-                    .foregroundStyle(WxGlassTheme.textSecondary)
+                Text("Active alerts")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(WxGlassTheme.textPrimary)
                     .accessibilityIdentifier("alert-banner-details")
             }
             .padding(.bottom, 10)
@@ -232,27 +197,26 @@ struct AlertBannerDetailView: View {
         }
         .padding(14)
         .frame(width: 450, height: 430)
-        .background(WarpGlassBackground(regime: .severe))
-        .preferredColorScheme(.dark)
+        .background(WxGlassTheme.surfaceCanvas)
     }
 
     private func detailRow(_ alert: Alert) -> some View {
         let tint = rowTint(alert)
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(alert.event.uppercased())
-                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+            Text(alert.event)
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(tint)
             detailField("HEADLINE", alert.headline)
+            detailField("INSTRUCTION", alert.instruction)
             detailField("AREA", alert.area)
             detailField("EXPIRES", expiryText(alert.expires) ?? alert.expires)
             detailField("DESCRIPTION", alert.description)
-            detailField("INSTRUCTION", alert.instruction)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(tint.opacity(0.10), in: shape)
-        .overlay(shape.strokeBorder(tint.opacity(0.42), lineWidth: 0.9))
+        .background(WxGlassTheme.surfaceCard, in: shape)
+        .overlay(shape.strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     @ViewBuilder

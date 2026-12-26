@@ -4,6 +4,12 @@ import CoreLocation
 import AppKit
 import UserNotifications
 
+struct WxUndoAction: Identifiable {
+    let id = UUID()
+    let message: String
+    let undo: () -> Void
+}
+
 struct LocationGridCardData: Identifiable, Sendable {
     var id: String { locationKey }
     var locationKey: String
@@ -125,6 +131,10 @@ final class WeatherStore: ObservableObject {
     @Published var gridCards: [LocationGridCardData] = []
     @Published var isGridLoading = false
     @Published var isLocating = false
+    @Published var appearance: WxAppearance = WxAppPreferences.appearance
+    @Published var undoBanner: WxUndoAction? = nil
+
+    private var undoDismissTask: Task<Void, Never>?
 
     private var notifiedAlertIDs: Set<String> = []
     private var notifiedAlertOrder: [String] = []
@@ -269,12 +279,12 @@ final class WeatherStore: ObservableObject {
         let clean = loc.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         if isFavorite(clean) {
-            WxConfig.removeFavorite(nameOrValue: clean)
+            removeFavorite(clean)
         } else {
             let displayName = payload?.conditions?.location ?? clean
             WxConfig.addFavorite(name: displayName, value: clean)
+            reloadConfig()
         }
-        reloadConfig()
     }
 
     func addFavorite(name: String, value: String) {
@@ -283,13 +293,71 @@ final class WeatherStore: ObservableObject {
     }
 
     func removeFavorite(_ nameOrValue: String) {
+        let previous = favorites
+        guard let removed = previous.first(where: {
+            $0.name.caseInsensitiveCompare(nameOrValue) == .orderedSame ||
+            $0.value.caseInsensitiveCompare(nameOrValue) == .orderedSame
+        }) else {
+            WxConfig.removeFavorite(nameOrValue: nameOrValue)
+            reloadConfig()
+            return
+        }
         WxConfig.removeFavorite(nameOrValue: nameOrValue)
         reloadConfig()
+        let shouldRefreshGrid = !gridCards.isEmpty
+        showUndoBanner(message: "Removed \(removed.name)") { [weak self] in
+            WxConfig.restoreFavorites(previous)
+            self?.reloadConfig()
+            if shouldRefreshGrid, let self {
+                Task { await self.refreshGrid() }
+            }
+        }
     }
 
     func clearRecents() {
+        let previous = recentLocations
         WxConfig.clearRecents()
         reloadConfig()
+        guard !previous.isEmpty else { return }
+        showUndoBanner(message: "Cleared recent locations") { [weak self] in
+            WxConfig.restoreRecents(previous)
+            self?.reloadConfig()
+        }
+    }
+
+    func setAppearance(_ mode: WxAppearance) {
+        appearance = mode
+        WxAppPreferences.appearance = mode
+        NSApp?.appearance = mode.nsAppearance
+    }
+
+    func showUndoBanner(message: String, undo: @escaping () -> Void) {
+        undoDismissTask?.cancel()
+        undoBanner = WxUndoAction(message: message, undo: undo)
+        NSApp?.keyWindow?.undoManager?.registerUndo(withTarget: self) { target in
+            Task { @MainActor in
+                target.undoLastAction()
+            }
+        }
+        undoDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.undoBanner = nil
+        }
+    }
+
+    func undoLastAction() {
+        guard let action = undoBanner else { return }
+        undoDismissTask?.cancel()
+        undoDismissTask = nil
+        undoBanner = nil
+        action.undo()
+    }
+
+    func dismissUndoBanner() {
+        undoDismissTask?.cancel()
+        undoDismissTask = nil
+        undoBanner = nil
     }
 
     func selectLocation(_ loc: String, persistDefault: Bool = false, recordRecent: Bool = true) {

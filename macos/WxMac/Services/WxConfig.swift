@@ -1,6 +1,9 @@
 import Darwin
 import Foundation
 import Security
+#if os(macOS)
+import AppKit
+#endif
 
 enum WxConfigError: LocalizedError {
     case message(String)
@@ -196,6 +199,12 @@ enum WxConfig {
         save(cfg)
     }
 
+    static func restoreFavorites(_ favs: [WxLocationEntry]) {
+        guard var cfg = try? loadForMutation() else { return }
+        cfg.favorites = favs
+        save(cfg)
+    }
+
     static func addRecent(location: String) {
         let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
@@ -207,6 +216,12 @@ enum WxConfig {
     static func clearRecents() {
         guard var cfg = try? loadForMutation() else { return }
         cfg.recentLocations = []
+        save(cfg)
+    }
+
+    static func restoreRecents(_ recents: [String]) {
+        guard var cfg = try? loadForMutation() else { return }
+        cfg.recentLocations = recents
         save(cfg)
     }
 
@@ -463,11 +478,51 @@ enum WxAlertSeverityFilter: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum WxAppearance: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return "Match Mac"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    #if os(macOS)
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+    #endif
+}
+
 enum WxAppPreferences {
+    private static let appearanceKey = "wx.appearance"
     private static let weatherIntervalKey = "wx.weatherRefreshSeconds"
     private static let radarIntervalKey = "wx.radarRefreshSeconds"
     private static let alertFilterKey = "wx.alertSeverityFilter"
     private static let notifiedAlertsKey = "wx.notifiedAlertIDs"
+
+    static var appearance: WxAppearance {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: appearanceKey),
+                  let parsed = WxAppearance(rawValue: raw) else {
+                return .system
+            }
+            return parsed
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: appearanceKey)
+        }
+    }
 
     static var weatherRefreshSeconds: TimeInterval {
         get {

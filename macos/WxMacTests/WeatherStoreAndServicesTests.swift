@@ -412,4 +412,53 @@ final class WeatherStoreAndServicesTests: XCTestCase {
         XCTAssertNotNil(WxDateFormatters.parseISO8601("2026-10-02T18:00:00Z"))
         XCTAssertEqual(WxDateFormatters.formatMonthDay("2026-10-02T18:00:00Z"), "OCT 2")
     }
+
+    func testAppearancePreferencePersistence() {
+        let prev = WxAppPreferences.appearance
+        defer { WxAppPreferences.appearance = prev }
+
+        WxAppPreferences.appearance = .light
+        XCTAssertEqual(WxAppPreferences.appearance, .light)
+        XCTAssertEqual(WxAppPreferences.appearance.nsAppearance?.name, .aqua)
+
+        WxAppPreferences.appearance = .dark
+        XCTAssertEqual(WxAppPreferences.appearance, .dark)
+        XCTAssertEqual(WxAppPreferences.appearance.nsAppearance?.name, .darkAqua)
+
+        WxAppPreferences.appearance = .system
+        XCTAssertEqual(WxAppPreferences.appearance, .system)
+        XCTAssertNil(WxAppPreferences.appearance.nsAppearance)
+    }
+
+    @MainActor
+    func testRemoveFavoriteAndClearRecentsUndo() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wx-undo-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cfgURL = dir.appendingPathComponent("undo-config.json")
+        setenv("WX_CONFIG", cfgURL.path, 1)
+        defer { unsetenv("WX_CONFIG") }
+
+        WxConfig.restoreFavorites([
+            WxLocationEntry(name: "Fort Wayne, IN", value: "46802"),
+            WxLocationEntry(name: "Chicago, IL", value: "60601"),
+        ])
+        WxConfig.restoreRecents(["46802", "60601"])
+
+        let store = WeatherStore(backend: MockWeatherBackend())
+        XCTAssertEqual(store.favorites.count, 2)
+        store.removeFavorite("46802")
+        XCTAssertEqual(store.favorites.count, 1)
+        XCTAssertEqual(store.undoBanner?.message, "Removed Fort Wayne, IN")
+        store.undoLastAction()
+        XCTAssertEqual(store.favorites.count, 2)
+        XCTAssertNil(store.undoBanner)
+
+        store.clearRecents()
+        XCTAssertTrue(store.recentLocations.isEmpty)
+        XCTAssertEqual(store.undoBanner?.message, "Cleared recent locations")
+        store.undoLastAction()
+        XCTAssertEqual(store.recentLocations, ["46802", "60601"])
+        XCTAssertNil(store.undoBanner)
+    }
 }

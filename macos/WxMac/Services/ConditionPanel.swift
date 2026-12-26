@@ -94,11 +94,16 @@ struct ConditionPanel: View {
         let baseFill = band.fill
         let flashFill = band.flashFill
 
-        PhaseAnimator(reduceMotion ? [0] : [0, 1, 2, 3]) { phase in
-            let isFlash = !reduceMotion && (phase == 3)
+        #if os(macOS)
+        let isStatic = true
+        #else
+        let isStatic = reduceMotion
+        #endif
+        PhaseAnimator(isStatic ? [0] : [0, 1, 2, 3]) { phase in
+            let isFlash = !isStatic && (phase == 3)
             let currentFill = isFlash ? flashFill : baseFill
-            let elementOpacity = isFlash ? 1.0 : (reduceMotion ? 0.95 : 0.88)
-            let glowRadius: CGFloat = isFlash ? max(3, w * 0.04) : (reduceMotion ? 1 : 0)
+            let elementOpacity = isFlash ? 1.0 : (isStatic ? 0.95 : 0.88)
+            let glowRadius: CGFloat = isFlash ? max(3, w * 0.04) : (isStatic ? 1 : 0)
 
             ZStack {
                 Color.black
@@ -160,7 +165,7 @@ struct ConditionPanel: View {
                     .strokeBorder(currentFill.opacity(isFlash ? 0.8 : 0.2), lineWidth: 1.0)
             )
         } animation: { _ in
-            reduceMotion ? nil : .linear(duration: band.stepDuration)
+            isStatic ? nil : .linear(duration: band.stepDuration)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Alert, \(band.conditionLabel)")

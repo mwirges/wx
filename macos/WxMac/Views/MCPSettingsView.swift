@@ -30,6 +30,7 @@ struct GeneralSettingsView: View {
     @State private var defaultLocation = ""
     @State private var units = "imperial"
     @State private var provider = ""
+    @State private var appearance: WxAppearance = .system
     @State private var weatherIntervalSeconds: TimeInterval = 300
     @State private var radarIntervalSeconds: TimeInterval = 120
     @State private var notificationsEnabled = true
@@ -44,6 +45,13 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(WxAppearance.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .accessibilityIdentifier("settings-appearance")
+
                 Toggle("Launch wx at Login", isOn: $launchAtLogin)
                     .accessibilityIdentifier("settings-launch-at-login")
                 if !loginStatusNote.isEmpty {
@@ -56,7 +64,7 @@ struct GeneralSettingsView: View {
             }
 
             Section {
-                TextField("Default Location (Zip, City, ST, or blank for auto)", text: $defaultLocation)
+                TextField("Default Location", text: $defaultLocation, prompt: Text("City, ST, ZIP, or blank for auto").foregroundStyle(WxGlassTheme.textMuted))
                     .accessibilityIdentifier("settings-default-location")
 
                 Picker("Units", selection: $units) {
@@ -125,6 +133,15 @@ struct GeneralSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear(perform: load)
+        .onChange(of: appearance) { _, newValue in
+            guard ready else { return }
+            if let store {
+                store.setAppearance(newValue)
+            } else {
+                WxAppPreferences.appearance = newValue
+                NSApp?.appearance = newValue.nsAppearance
+            }
+        }
         .onChange(of: launchAtLogin) { _, newValue in
             guard ready else { return }
             applyLaunchAtLogin(newValue)
@@ -167,6 +184,7 @@ struct GeneralSettingsView: View {
         weatherIntervalSeconds = WxAppPreferences.weatherRefreshSeconds
         radarIntervalSeconds = WxAppPreferences.radarRefreshSeconds
         alertFilter = WxAppPreferences.alertSeverityFilter
+        appearance = store?.appearance ?? WxAppPreferences.appearance
         if !Self.isUITest {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }

@@ -18,21 +18,31 @@ struct NowcastCardView: View {
 
     private var statusColor: Color {
         if isActive {
-            return WxGlassTheme.conditionRed
+            return WxGlassTheme.activityText
         } else if hasUpcoming {
-            return WxGlassTheme.amber
+            return WxGlassTheme.waitingText
         } else {
             return WxGlassTheme.nominalGreen
         }
     }
 
+    private var statusFillColor: Color {
+        if isActive {
+            return WxGlassTheme.activityFill
+        } else if hasUpcoming {
+            return WxGlassTheme.waitingFill
+        } else {
+            return WxGlassTheme.nominalFill
+        }
+    }
+
     private var statusBadgeText: String {
         if isActive {
-            return "ACTIVE PRECIPITATION"
+            return "Precipitating now"
         } else if hasUpcoming {
-            return "PRECIPITATION EXPECTED"
+            return "Precipitation expected"
         } else {
-            return "ALL CLEAR · DRY"
+            return "Dry"
         }
     }
 
@@ -51,13 +61,13 @@ struct NowcastCardView: View {
                             .shadow(color: statusColor.opacity(0.8), radius: 2)
 
                         Text(statusBadgeText)
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(statusColor)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(statusColor.opacity(0.14), in: Capsule())
-                    .overlay(Capsule().strokeBorder(statusColor.opacity(0.38), lineWidth: 0.8))
+                    .background(statusFillColor, in: Capsule())
+                    .overlay(Capsule().strokeBorder(statusColor.opacity(0.35), lineWidth: 1))
 
                     Spacer()
 
@@ -207,18 +217,18 @@ struct NowcastTimelineBarsView: View {
 
     private func barColor(for rateInh: Double, phase: String?) -> Color {
         if let phase = phase?.lowercased(), phase == "snow" {
-            return Color.white
+            return WxGlassTheme.periwinkle
         }
         if rateInh >= 0.35 {
-            return WxGlassTheme.conditionRed
+            return WxGlassTheme.activityText
         } else if rateInh >= 0.15 {
-            return WxGlassTheme.amber
-        } else if rateInh >= 0.03 {
             return WxGlassTheme.cyan
+        } else if rateInh >= 0.03 {
+            return WxGlassTheme.cyan.opacity(0.75)
         } else if rateInh > 0.001 {
-            return WxGlassTheme.cyan.opacity(0.55)
+            return WxGlassTheme.cyan.opacity(0.45)
         } else {
-            return Color.white.opacity(0.14)
+            return WxGlassTheme.surfaceDivider
         }
     }
 

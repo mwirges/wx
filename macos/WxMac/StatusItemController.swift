@@ -77,11 +77,20 @@ final class StatusItemController: NSObject, NSMenuItemValidation {
     /// Steady mark while a hazard is active. No timer.
     private var pipGlyph: String {
         if store.hasActiveWarning {
-            return "🔴 "
+            return "▲ "
         } else if store.hasActiveWatchOrAdvisory {
-            return "🟠 "
+            return "◆ "
         }
         return ""
+    }
+
+    private var pipSymbolName: String? {
+        if store.hasActiveWarning {
+            return "exclamationmark.triangle.fill"
+        } else if store.hasActiveWatchOrAdvisory {
+            return "exclamationmark.circle"
+        }
+        return nil
     }
 
     // ── Status Item Rendering ───────────────────────────────────────────────────
@@ -90,8 +99,9 @@ final class StatusItemController: NSObject, NSMenuItemValidation {
         guard let button = statusItem?.button else { return }
 
         if store.errorMessage != nil && store.payload?.conditions == nil {
-            button.image = nil
-            button.title = " wx?"
+            button.image = NSImage(systemSymbolName: "exclamationmark.icloud", accessibilityDescription: "wx unavailable")
+            button.imagePosition = .imageLeading
+            button.title = " --"
             return
         }
 
@@ -99,21 +109,20 @@ final class StatusItemController: NSObject, NSMenuItemValidation {
 
         switch store.menuBarFormat {
         case .compact:
-            button.image = nil
-            button.title = "\(pip)\(store.displayTemp)"
+            button.image = pipSymbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Weather alert") }
+            button.imagePosition = .imageLeading
+            button.title = button.image == nil ? store.displayTemp : " \(store.displayTemp)"
 
         case .standard:
-            button.image = NSImage(systemSymbolName: store.statusSymbol, accessibilityDescription: "wx")
+            let symbol = pipSymbolName ?? store.statusSymbol
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "wx")
             button.imagePosition = .imageLeading
-            if pip.isEmpty {
-                button.title = " \(store.displayTemp)"
-            } else {
-                button.title = " \(pip)\(store.displayTemp)"
-            }
+            button.title = " \(store.displayTemp)"
 
         case .tactical:
-            button.image = nil
-            button.title = "\(pip)\(store.tacticalStatusText)"
+            button.image = pipSymbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Weather alert") }
+            button.imagePosition = .imageLeading
+            button.title = button.image == nil ? "\(pip)\(store.tacticalStatusText)" : " \(store.tacticalStatusText)"
         }
     }
 

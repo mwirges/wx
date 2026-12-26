@@ -52,7 +52,6 @@ struct PopoverView: View {
         .accessibilityIdentifier("wx.hud")
         .background(WarpGlassBackground(regime: currentRegime))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .preferredColorScheme(.dark)
     }
 
     // MARK: - Mode 1: Compact HUD (350 × 320, glanceable, zero scrolling)

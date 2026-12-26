@@ -100,7 +100,6 @@ struct RadarMapView: NSViewRepresentable {
     func makeNSView(context: Context) -> WxMapView {
         let mapView = WxMapView()
         mapView.delegate = context.coordinator
-        mapView.appearance = NSAppearance(named: .darkAqua)
 
         let config = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
         config.pointOfInterestFilter = .excludingAll

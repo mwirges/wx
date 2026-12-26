@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Full Mac app activation policy: displays system menu bar and Dock icon.
         NSApp.setActivationPolicy(.regular)
+        NSApp.appearance = WxAppPreferences.appearance.nsAppearance
         if let icon = NSImage(named: "AppIcon") ?? Bundle.main.image(forResource: "AppIcon") ?? Bundle.main.path(forResource: "AppIcon", ofType: "icns").flatMap({ NSImage(contentsOfFile: $0) }) {
             NSApp.applicationIconImage = icon
         }
@@ -242,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // 2. File Menu
         let fileMenuItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
-        let openDeskItem = NSMenuItem(title: "Open Desk Window", action: #selector(showDeskWindowAction(_:)), keyEquivalent: "n")
+        let openDeskItem = NSMenuItem(title: "Open Desk Window", action: #selector(showDeskWindowAction(_:)), keyEquivalent: "d")
         openDeskItem.target = self
         fileMenu.addItem(openDeskItem)
 
@@ -282,35 +283,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // 4. View Menu
         let viewMenuItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
-        let dualModeItem = NSMenuItem(title: "Tactical Console", action: #selector(selectDualTab(_:)), keyEquivalent: "1")
+        let dualModeItem = NSMenuItem(title: "Tactical", action: #selector(selectDualTab(_:)), keyEquivalent: "1")
         dualModeItem.target = self
         viewMenu.addItem(dualModeItem)
 
-        let weatherModeItem = NSMenuItem(title: "Surface Telemetry", action: #selector(selectWeatherTab(_:)), keyEquivalent: "2")
+        let weatherModeItem = NSMenuItem(title: "Surface", action: #selector(selectWeatherTab(_:)), keyEquivalent: "2")
         weatherModeItem.target = self
         viewMenu.addItem(weatherModeItem)
 
-        let radarModeItem = NSMenuItem(title: "Radar Tactical Display", action: #selector(selectRadarTab(_:)), keyEquivalent: "3")
+        let radarModeItem = NSMenuItem(title: "Radar", action: #selector(selectRadarTab(_:)), keyEquivalent: "3")
         radarModeItem.target = self
         viewMenu.addItem(radarModeItem)
 
-        let outlooksModeItem = NSMenuItem(title: "CPC Outlooks & Pattern Shifts", action: #selector(selectOutlooksTab(_:)), keyEquivalent: "4")
+        let outlooksModeItem = NSMenuItem(title: "Outlooks", action: #selector(selectOutlooksTab(_:)), keyEquivalent: "4")
         outlooksModeItem.target = self
         viewMenu.addItem(outlooksModeItem)
 
-        let chaseModeItem = NSMenuItem(title: "Remote Storm Chasing Clusters", action: #selector(selectChaseTab(_:)), keyEquivalent: "5")
+        let chaseModeItem = NSMenuItem(title: "Chase", action: #selector(selectChaseTab(_:)), keyEquivalent: "5")
         chaseModeItem.target = self
         viewMenu.addItem(chaseModeItem)
 
-        let climateModeItem = NSMenuItem(title: "Climate & History", action: #selector(selectClimateTab(_:)), keyEquivalent: "6")
+        let climateModeItem = NSMenuItem(title: "Climate", action: #selector(selectClimateTab(_:)), keyEquivalent: "6")
         climateModeItem.target = self
         viewMenu.addItem(climateModeItem)
 
-        let tropicsModeItem = NSMenuItem(title: "Tropical Cyclone Tracker", action: #selector(selectTropicsTab(_:)), keyEquivalent: "7")
+        let tropicsModeItem = NSMenuItem(title: "Tropics", action: #selector(selectTropicsTab(_:)), keyEquivalent: "7")
         tropicsModeItem.target = self
         viewMenu.addItem(tropicsModeItem)
 
-        let gridModeItem = NSMenuItem(title: "Command Grid", action: #selector(selectGridTab(_:)), keyEquivalent: "8")
+        let gridModeItem = NSMenuItem(title: "Grid", action: #selector(selectGridTab(_:)), keyEquivalent: "8")
         gridModeItem.target = self
         viewMenu.addItem(gridModeItem)
         viewMenu.addItem(.separator())

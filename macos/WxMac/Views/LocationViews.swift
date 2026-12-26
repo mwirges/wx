@@ -17,7 +17,11 @@ struct LocationBarView: View {
                 .font(.system(size: isHUD ? 10.5 : 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.cyan)
 
-            TextField(isHUD ? "Zip / City, ST" : "Zip or City, ST", text: $store.locationInput)
+            TextField(
+                "Location",
+                text: $store.locationInput,
+                prompt: Text("City, ST or ZIP").foregroundStyle(WxGlassTheme.textMuted)
+            )
                 .textFieldStyle(.plain)
                 .focused($isSearchFocused)
                 .accessibilityIdentifier("wx.location")
