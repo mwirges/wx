@@ -1,5 +1,6 @@
 import AppKit
 import CoreLocation
+import MapKit
 import XCTest
 
 private final class MockWeatherBackend: WeatherBackend, @unchecked Sendable {
@@ -504,5 +505,25 @@ final class WeatherStoreAndServicesTests: XCTestCase {
 
         WxConfig.setMenuBarFormat(MenuBarFormat.compact.rawValue)
         XCTAssertEqual(WxConfig.load().menuBarFormat, "compact")
+    }
+
+    func testRadarInscribedMapRectFitsWithinBBox() {
+        let bboxRect = MKMapRect(x: 1000, y: 2000, width: 4000, height: 4000)
+
+        let landscape = RadarMapView.inscribedMapRect(within: bboxRect, viewSize: CGSize(width: 520, height: 310))
+        XCTAssertTrue(bboxRect.contains(landscape), "landscape rect must stay inside bbox")
+        XCTAssertEqual(landscape.midX, bboxRect.midX, accuracy: 0.01)
+        XCTAssertEqual(landscape.midY, bboxRect.midY, accuracy: 0.01)
+        XCTAssertEqual(landscape.width / landscape.height, 520.0 / 310.0, accuracy: 0.001)
+
+        let portrait = RadarMapView.inscribedMapRect(within: bboxRect, viewSize: CGSize(width: 300, height: 500))
+        XCTAssertTrue(bboxRect.contains(portrait), "portrait rect must stay inside bbox")
+        XCTAssertEqual(portrait.midX, bboxRect.midX, accuracy: 0.01)
+        XCTAssertEqual(portrait.midY, bboxRect.midY, accuracy: 0.01)
+        XCTAssertEqual(portrait.width / portrait.height, 300.0 / 500.0, accuracy: 0.001)
+
+        let degenerate = RadarMapView.inscribedMapRect(within: bboxRect, viewSize: .zero)
+        XCTAssertEqual(degenerate.origin.x, bboxRect.origin.x)
+        XCTAssertEqual(degenerate.size.width, bboxRect.size.width)
     }
 }

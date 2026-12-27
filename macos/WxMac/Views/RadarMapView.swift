@@ -50,7 +50,15 @@ final class RadarMapOverlayRenderer: MKOverlayRenderer {
 /// so programmatic layout passes and animations never emit spurious bbox updates.
 final class WxMapView: MKMapView {
     var onViewportChanged: (() -> Void)?
+    var onInitialLayout: (() -> Void)?
     var userInteracted = false
+
+    override func layout() {
+        super.layout()
+        if bounds.width > 30 && bounds.height > 30 {
+            onInitialLayout?()
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         userInteracted = true
@@ -79,19 +87,46 @@ final class WxMapView: MKMapView {
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
-        if bounds.width > 30 && bounds.height > 30 && userInteracted {
+        if bounds.width > 30 && bounds.height > 30 {
             onViewportChanged?()
         }
     }
 }
 
-/// High-resolution vector map view displaying transparent radar overlays with Apple Maps dark basemap.
+/// High-resolution vector map view displaying transparent radar overlays with Apple Maps basemap.
 /// Automatically expands the radar composite overlay to cover 100% of the visible map viewport.
 struct RadarMapView: NSViewRepresentable {
     let payload: RadarPayload
     let image: NSImage
     let recenterID: Int
     var onBBoxNeedsUpdate: ((RadarBBox) -> Void)? = nil
+
+    /// Returns the largest `MKMapRect` centered inside `bboxRect` matching `viewSize`'s aspect ratio,
+    /// inset by `insetFactor` so MapKit zoom rounding never exposes uncovered edges.
+    static func inscribedMapRect(within bboxRect: MKMapRect, viewSize: CGSize, insetFactor: Double = 0.86) -> MKMapRect {
+        guard viewSize.width > 1, viewSize.height > 1,
+              bboxRect.size.width > 0, bboxRect.size.height > 0 else {
+            return bboxRect
+        }
+        let aspect = Double(viewSize.width / viewSize.height)
+        let bw = bboxRect.size.width
+        let bh = bboxRect.size.height
+        let fitW: Double
+        let fitH: Double
+        if bw / bh > aspect {
+            fitH = bh * insetFactor
+            fitW = fitH * aspect
+        } else {
+            fitW = bw * insetFactor
+            fitH = fitW / aspect
+        }
+        return MKMapRect(
+            x: bboxRect.midX - fitW / 2.0,
+            y: bboxRect.midY - fitH / 2.0,
+            width: fitW,
+            height: fitH
+        )
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -117,6 +152,10 @@ struct RadarMapView: NSViewRepresentable {
             guard let coordinator = coordinator, let mv = mapView else { return }
             coordinator.checkViewportCoverage(mv)
         }
+        mapView.onInitialLayout = { [weak coordinator, weak mapView] in
+            guard let coordinator = coordinator, let mv = mapView else { return }
+            coordinator.applyPendingFitIfNeeded(mv)
+        }
 
         context.coordinator.update(mapView: mapView, payload: payload, image: image, forceCenter: true)
         return mapView
@@ -138,10 +177,34 @@ struct RadarMapView: NSViewRepresentable {
         var debounceWorkItem: DispatchWorkItem?
         var isSettingRegion: Bool = false
         var regionGeneration: UInt64 = 0
+        var pendingFitOverlay: RadarMapOverlay? = nil
 
         init(_ parent: RadarMapView) {
             self.parent = parent
             self.lastRecenterID = parent.recenterID
+        }
+
+        func applyPendingFitIfNeeded(_ mapView: WxMapView) {
+            guard let overlay = pendingFitOverlay else { return }
+            guard mapView.bounds.width > 30 && mapView.bounds.height > 30 else { return }
+            pendingFitOverlay = nil
+            fitMapToOverlay(mapView: mapView, overlay: overlay)
+        }
+
+        private func fitMapToOverlay(mapView: WxMapView, overlay: RadarMapOverlay) {
+            debounceWorkItem?.cancel()
+            debounceWorkItem = nil
+            regionGeneration &+= 1
+            let gen = regionGeneration
+            isSettingRegion = true
+            mapView.userInteracted = false
+
+            let targetRect = RadarMapView.inscribedMapRect(within: overlay.boundingMapRect, viewSize: mapView.bounds.size)
+            mapView.setVisibleMapRect(targetRect, edgePadding: NSEdgeInsetsZero, animated: false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.regionGeneration == gen else { return }
+                self.isSettingRegion = false
+            }
         }
 
         func update(mapView: WxMapView, payload: RadarPayload, image: NSImage, forceCenter: Bool) {
@@ -201,25 +264,13 @@ struct RadarMapView: NSViewRepresentable {
             }
 
             if forceCenter || locationChanged {
-                debounceWorkItem?.cancel()
-                debounceWorkItem = nil
-                regionGeneration &+= 1
-                let gen = regionGeneration
-                isSettingRegion = true
-                mapView.userInteracted = false
-
-                let centerCoord = CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon)
-                let targetRadiusKm = max(100.0, payload.radiusKm ?? 250.0)
-                let meters = targetRadiusKm * 2000.0
-                let region = MKCoordinateRegion(
-                    center: centerCoord,
-                    latitudinalMeters: meters,
-                    longitudinalMeters: meters
-                )
-                mapView.setRegion(region, animated: false)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.regionGeneration == gen else { return }
-                    self.isSettingRegion = false
+                if let overlay = currentOverlay {
+                    if mapView.bounds.width > 30 && mapView.bounds.height > 30 {
+                        pendingFitOverlay = nil
+                        fitMapToOverlay(mapView: mapView, overlay: overlay)
+                    } else {
+                        pendingFitOverlay = overlay
+                    }
                 }
             }
         }
@@ -265,7 +316,7 @@ struct RadarMapView: NSViewRepresentable {
                                   (visMaxLat > overlay.bbox.maxLat + marginLat) ||
                                   (visMinLon < overlay.bbox.minLon - marginLon) ||
                                   (visMaxLon > overlay.bbox.maxLon + marginLon)
-                let isOverzoomed = (visibleRegion.span.latitudeDelta < (overlay.bbox.maxLat - overlay.bbox.minLat) * 0.35)
+                let isOverzoomed = (visibleRegion.span.latitudeDelta < (overlay.bbox.maxLat - overlay.bbox.minLat) * 0.28)
 
                 if !isUncovered && !isOverzoomed {
                     return

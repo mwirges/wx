@@ -38,6 +38,8 @@ struct RadarProductMenu: View {
                 Text(selectedOption.label)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.cyan.opacity(0.85))
@@ -97,6 +99,8 @@ struct RadarCoverageMenu: View {
                 Text("Scale · \(selectedOption.label)")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.cyan.opacity(0.85))
@@ -721,223 +725,320 @@ struct RadarTransportBar: View {
     }
 
     var body: some View {
-        HStack(spacing: compact ? 6 : 8) {
-            // Play / Pause Capsule Pill
-            Button {
-                store.toggleLoop()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: store.isLoopPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 11, weight: .bold))
-                    if !compact {
-                        Text(store.isLoopPlaying ? "Pause" : "Loop")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                }
-                .foregroundStyle(store.isLoopPlaying ? WxGlassTheme.activityText : WxGlassTheme.cyan)
-                .padding(.horizontal, compact ? 10 : 12)
-                .frame(minHeight: 28)
-                .background(
-                    store.isLoopPlaying ? WxGlassTheme.activityFill : WxGlassTheme.surfaceGrouped,
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(store.isLoopPlaying ? WxGlassTheme.activityText.opacity(0.55) : WxGlassTheme.surfaceDivider, lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(!hasFrames)
-            .accessibilityLabel(store.isLoopPlaying ? "Pause Radar Loop" : "Play Radar Loop")
-
-            // Step Backward Circular Pill
-            Button {
-                store.stepFrameBackward()
-            } label: {
-                Image(systemName: "backward.frame.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(WxGlassTheme.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(WxGlassTheme.surfaceGrouped, in: Circle())
-                    .overlay(Circle().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .disabled(!hasFrames)
-            .accessibilityLabel("Previous Radar Frame")
-
-            // Step Forward Circular Pill
-            Button {
-                store.stepFrameForward()
-            } label: {
-                Image(systemName: "forward.frame.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(WxGlassTheme.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(WxGlassTheme.surfaceGrouped, in: Circle())
-                    .overlay(Circle().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .disabled(!hasFrames)
-            .accessibilityLabel("Next Radar Frame")
-
-            // Interactive Frame Timeline Ticks
-            if hasFrames {
-                HStack(spacing: 3) {
-                    ForEach(store.radarFrames) { f in
-                        let isSelected = (f.id == store.activeFrameIndex)
-                        Button {
-                            store.seekFrame(to: f.id)
-                        } label: {
-                            Capsule()
-                                .fill(isSelected ? WxGlassTheme.cyan : (f.isLive ? WxGlassTheme.nominalGreen.opacity(0.75) : WxGlassTheme.surfaceDivider))
-                                .frame(width: compact ? 12 : 16, height: isSelected ? 8 : 5)
-                                .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isSelected)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Radar Frame \(f.label)")
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-
-            Spacer(minLength: 4)
-
-            // Time & Relative Badge
-            HStack(spacing: 6) {
-                Text(formattedTime)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(WxGlassTheme.textPrimary)
-
-                let isLive = activeFrame?.isLive ?? true
-                Button {
-                    store.jumpToLive()
-                } label: {
-                    HStack(spacing: 3) {
-                        Circle()
-                            .fill(isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
-                            .frame(width: 5, height: 5)
-                        Text(activeFrame?.label ?? "Live")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 28)
-                    .background(
-                        isLive ? WxGlassTheme.nominalFill : WxGlassTheme.activityFill,
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder((isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan).opacity(0.42), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                // Quick Refresh Circular Pill
-                Button {
-                    Task { await store.refreshRadar() }
-                } label: {
-                    Group {
-                        if store.isRadarLoading {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                    }
-                    .foregroundStyle(WxGlassTheme.cyan)
-                    .frame(width: 28, height: 28)
-                    .background(WxGlassTheme.surfaceGrouped, in: Circle())
-                    .overlay(Circle().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .disabled(store.isRadarLoading)
-                .accessibilityLabel("Refresh Radar")
-                .help("Refresh radar now")
-            }
-
-            // Speed toggle (only in full HUD)
-            if !compact {
-                let fast = (store.loopStepMs == 190)
-                Button {
-                    store.loopStepMs = fast ? 380 : 190
-                } label: {
-                    Text(fast ? "2×" : "1×")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(fast ? WxGlassTheme.activityText : WxGlassTheme.textSecondary)
-                        .padding(.horizontal, 9)
-                        .frame(minHeight: 28)
-                        .background(fast ? WxGlassTheme.activityFill : WxGlassTheme.surfaceGrouped, in: Capsule())
-                        .overlay(Capsule().strokeBorder(fast ? WxGlassTheme.cyan.opacity(0.55) : WxGlassTheme.surfaceDivider, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Loop Speed \(fast ? "2x" : "1x")")
-            }
-
-            // Export Scan Menu Capsule
-            Menu {
-                Button {
-                    if let img = currentFrameImage {
-                        RadarExportService.copyImageToPasteboard(img)
-                        triggerToast("Copied")
-                    }
-                } label: {
-                    Label("Copy Frame to Clipboard", systemImage: "doc.on.doc")
-                }
-                .disabled(currentFrameImage == nil)
-
-                Button {
-                    if let img = currentFrameImage {
-                        RadarExportService.saveImageAsPNG(img, suggestedFilename: "wx-radar-\(exportBaseName)")
-                    }
-                } label: {
-                    Label("Save Frame (PNG)...", systemImage: "arrow.down.doc")
-                }
-                .disabled(currentFrameImage == nil)
-
-                Button {
-                    let images = store.radarFrames.map { $0.image }
-                    if !images.isEmpty {
-                        let delay = Double(store.loopStepMs) / 1000.0
-                        RadarExportService.exportLoopAsGIF(
-                            images: images,
-                            frameDelay: delay,
-                            suggestedFilename: "wx-radar-loop-\(exportBaseName)"
-                        )
-                    }
-                } label: {
-                    Label("Export Loop (\(max(1, store.radarFrames.count))-Frame GIF)...", systemImage: "film")
-                }
-                .disabled(store.radarFrames.isEmpty)
-            } label: {
-                HStack(spacing: 4) {
-                    if let toast = exportToast {
-                        Text(toast)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(WxGlassTheme.nominalGreen)
-                    } else {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 11, weight: .semibold))
-                        if !compact {
-                            Text("Export")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                    }
-                }
-                .foregroundStyle(exportToast != nil ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
-                .padding(.horizontal, compact ? 8 : 10)
-                .frame(minHeight: 28)
-                .background(WxGlassTheme.surfaceGrouped, in: Capsule())
-                .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.42), lineWidth: 1))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Export radar: Copy PNG, save PNG, or export animated GIF loop")
+        ViewThatFits(in: .horizontal) {
+            singleRowBar
+            twoRowBar
         }
         .padding(.horizontal, compact ? 10 : 12)
-        .padding(.vertical, compact ? 7 : 9)
+        .padding(.vertical, compact ? 8 : 9)
         .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
+    }
+
+    private var singleRowBar: some View {
+        HStack(spacing: 8) {
+            playPauseButton
+            stepBackwardButton
+            stepForwardButton
+            if hasFrames {
+                timelineTicks(flexible: false)
+                    .padding(.horizontal, 4)
+            }
+            Spacer(minLength: 8)
+            timeLabel
+            liveBadgeButton
+            refreshIconButton
+            speedToggleButton
+            exportMenuButton
+        }
+    }
+
+    private var twoRowBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                playPauseButton
+                stepBackwardButton
+                stepForwardButton
+                if hasFrames {
+                    timelineTicks(flexible: true)
+                        .padding(.horizontal, 4)
+                } else {
+                    Spacer(minLength: 4)
+                }
+                timeLabel
+                liveBadgeButton
+            }
+            HStack(spacing: 8) {
+                speedToggleButton
+                refreshLabeledButton
+                Spacer(minLength: 8)
+                exportMenuButton
+            }
+        }
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            store.toggleLoop()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: store.isLoopPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text(store.isLoopPlaying ? "Pause" : "Loop")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(store.isLoopPlaying ? WxGlassTheme.activityText : WxGlassTheme.cyan)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 28)
+            .background(
+                store.isLoopPlaying ? WxGlassTheme.activityFill : WxGlassTheme.surfaceGrouped,
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(store.isLoopPlaying ? WxGlassTheme.activityText.opacity(0.55) : WxGlassTheme.surfaceDivider, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(!hasFrames)
+        .accessibilityLabel(store.isLoopPlaying ? "Pause Radar Loop" : "Play Radar Loop")
+    }
+
+    private var stepBackwardButton: some View {
+        Button {
+            store.stepFrameBackward()
+        } label: {
+            Image(systemName: "backward.frame.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.textSecondary)
+                .frame(width: 28, height: 28)
+                .background(WxGlassTheme.surfaceGrouped, in: Circle())
+                .overlay(Circle().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(!hasFrames)
+        .accessibilityLabel("Previous Radar Frame")
+    }
+
+    private var stepForwardButton: some View {
+        Button {
+            store.stepFrameForward()
+        } label: {
+            Image(systemName: "forward.frame.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.textSecondary)
+                .frame(width: 28, height: 28)
+                .background(WxGlassTheme.surfaceGrouped, in: Circle())
+                .overlay(Circle().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(!hasFrames)
+        .accessibilityLabel("Next Radar Frame")
+    }
+
+    private func timelineTicks(flexible: Bool) -> some View {
+        HStack(spacing: 3) {
+            ForEach(store.radarFrames) { f in
+                let isSelected = (f.id == store.activeFrameIndex)
+                Button {
+                    store.seekFrame(to: f.id)
+                } label: {
+                    Capsule()
+                        .fill(isSelected ? WxGlassTheme.cyan : (f.isLive ? WxGlassTheme.nominalGreen.opacity(0.75) : WxGlassTheme.surfaceDivider))
+                        .frame(
+                            minWidth: flexible ? 8 : 16,
+                            maxWidth: flexible ? .infinity : 16,
+                            minHeight: isSelected ? 8 : 5,
+                            maxHeight: isSelected ? 8 : 5
+                        )
+                        .frame(minHeight: 20)
+                        .contentShape(Rectangle())
+                        .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isSelected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Radar Frame \(f.label)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: flexible ? .infinity : nil)
+    }
+
+    private var timeLabel: some View {
+        Text(formattedTime)
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(WxGlassTheme.textPrimary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var liveBadgeButton: some View {
+        let isLive = activeFrame?.isLive ?? true
+        return Button {
+            store.jumpToLive()
+        } label: {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
+                    .frame(width: 6, height: 6)
+                Text(activeFrame?.label ?? "Live")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.horizontal, 9)
+            .frame(minHeight: 28)
+            .background(
+                isLive ? WxGlassTheme.nominalFill : WxGlassTheme.activityFill,
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().strokeBorder((isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan).opacity(0.42), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private var refreshIconButton: some View {
+        Button {
+            Task { await store.refreshRadar() }
+        } label: {
+            Group {
+                if store.isRadarLoading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .foregroundStyle(WxGlassTheme.cyan)
+            .frame(width: 28, height: 28)
+            .background(WxGlassTheme.surfaceGrouped, in: Circle())
+            .overlay(Circle().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(store.isRadarLoading)
+        .accessibilityLabel("Refresh Radar")
+        .help("Refresh radar now")
+    }
+
+    private var refreshLabeledButton: some View {
+        Button {
+            Task { await store.refreshRadar() }
+        } label: {
+            HStack(spacing: 5) {
+                if store.isRadarLoading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                Text(store.isRadarLoading ? "Refreshing" : "Refresh")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(WxGlassTheme.cyan)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+            .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(store.isRadarLoading)
+        .accessibilityLabel("Refresh Radar")
+        .help("Refresh radar now")
+    }
+
+    private var speedToggleButton: some View {
+        let fast = (store.loopStepMs == 190)
+        return Button {
+            store.loopStepMs = fast ? 380 : 190
+        } label: {
+            Text(fast ? "2×" : "1×")
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(fast ? WxGlassTheme.activityText : WxGlassTheme.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .background(fast ? WxGlassTheme.activityFill : WxGlassTheme.surfaceGrouped, in: Capsule())
+                .overlay(Capsule().strokeBorder(fast ? WxGlassTheme.cyan.opacity(0.55) : WxGlassTheme.surfaceDivider, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Loop Speed \(fast ? "2x" : "1x")")
+    }
+
+    private var exportMenuButton: some View {
+        Menu {
+            Button {
+                if let img = currentFrameImage {
+                    RadarExportService.copyImageToPasteboard(img)
+                    triggerToast("Copied")
+                }
+            } label: {
+                Label("Copy Frame to Clipboard", systemImage: "doc.on.doc")
+            }
+            .disabled(currentFrameImage == nil)
+
+            Button {
+                if let img = currentFrameImage {
+                    RadarExportService.saveImageAsPNG(img, suggestedFilename: "wx-radar-\(exportBaseName)")
+                }
+            } label: {
+                Label("Save Frame (PNG)...", systemImage: "arrow.down.doc")
+            }
+            .disabled(currentFrameImage == nil)
+
+            Button {
+                let images = store.radarFrames.map { $0.image }
+                if !images.isEmpty {
+                    let delay = Double(store.loopStepMs) / 1000.0
+                    RadarExportService.exportLoopAsGIF(
+                        images: images,
+                        frameDelay: delay,
+                        suggestedFilename: "wx-radar-loop-\(exportBaseName)"
+                    )
+                }
+            } label: {
+                Label("Export Loop (\(max(1, store.radarFrames.count))-Frame GIF)...", systemImage: "film")
+            }
+            .disabled(store.radarFrames.isEmpty)
+        } label: {
+            HStack(spacing: 4) {
+                if let toast = exportToast {
+                    Text(toast)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WxGlassTheme.nominalGreen)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                } else {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Export")
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .foregroundStyle(exportToast != nil ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+            .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.42), lineWidth: 1))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Export radar: Copy PNG, save PNG, or export animated GIF loop")
     }
 }
 
