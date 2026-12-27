@@ -107,6 +107,7 @@ enum WxGlassTheme {
     static let textHeaderMeta = adaptive(light: 0x3A3A3D, dark: 0xD0D0D4)
     static let textSecondary = adaptive(light: 0x5A5A5F, dark: 0xA1A1A6)
     static let textMuted = adaptive(light: 0x6E6E73, dark: 0x98989D)
+    static let selectedRow = adaptive(light: 0xDCEBFE, dark: 0x123B63)
     #else
     // Core Luminous Telemetry Accents (iOS Atmospheric Liquid Glass — unchanged)
     static let surfaceCanvas = Color(red: 0x06 / 255, green: 0x0C / 255, blue: 0x18 / 255)
@@ -135,6 +136,7 @@ enum WxGlassTheme {
     static let textHeaderMeta = Color(red: 0xD0 / 255, green: 0xD8 / 255, blue: 0xE6 / 255)
     static let textSecondary = Color(red: 0xB4 / 255, green: 0xC5 / 255, blue: 0xDF / 255)
     static let textMuted = Color(red: 0x8C / 255, green: 0xA1 / 255, blue: 0xC1 / 255)
+    static let selectedRow = Color(red: 0x12 / 255, green: 0x3B / 255, blue: 0x63 / 255)
     #endif
 
     // Concentric Continuous Radii: R_inner = max(10, R_outer - cardPadding)
@@ -519,9 +521,9 @@ struct WxSensorCapsule: View {
     @ScaledMetric(relativeTo: .title3) private var valueSize: CGFloat = 19.0
     @ScaledMetric(relativeTo: .caption) private var subtitleSize: CGFloat = 11.5
     #else
-    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 9.5
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11.0
     @ScaledMetric(relativeTo: .body) private var valueSize: CGFloat = 15.0
-    @ScaledMetric(relativeTo: .caption) private var subtitleSize: CGFloat = 10.5
+    @ScaledMetric(relativeTo: .caption) private var subtitleSize: CGFloat = 11.0
     #endif
 
     var body: some View {
@@ -529,11 +531,18 @@ struct WxSensorCapsule: View {
 
         VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             HStack(spacing: 4) {
+                #if os(macOS)
+                Text(label)
+                    .font(.system(size: min(labelSize, 14), weight: .semibold))
+                    .foregroundStyle(WxGlassTheme.textSecondary)
+                    .lineLimit(1)
+                #else
                 Text(label.uppercased())
                     .font(.system(size: min(compact ? labelSize - 1 : labelSize, 14), weight: .bold, design: .rounded))
                     .tracking(0.35)
                     .foregroundStyle(WxGlassTheme.textSecondary)
                     .lineLimit(1)
+                #endif
                 Spacer(minLength: 2)
                 if let symbol {
                     Image(systemName: symbol)
@@ -583,8 +592,13 @@ struct WxThermalRangeBar: View {
             let offset = geo.size.width * startFrac
 
             ZStack(alignment: .leading) {
+                #if os(macOS)
+                Capsule()
+                    .fill(WxGlassTheme.surfaceDivider)
+                #else
                 Capsule()
                     .fill(Color.white.opacity(0.12))
+                #endif
                 Capsule()
                     .fill(
                         LinearGradient(
@@ -646,7 +660,13 @@ struct WxSolarOrbitGraph: View {
             horizon.addLine(to: CGPoint(x: w - 4, y: horizonY))
             ctx.stroke(
                 horizon,
-                with: .color(Color.white.opacity(0.18)),
+                with: .color({
+                    #if os(macOS)
+                    return WxGlassTheme.surfaceDivider
+                    #else
+                    return Color.white.opacity(0.18)
+                    #endif
+                }()),
                 style: StrokeStyle(lineWidth: 1, dash: [4, 4])
             )
 
@@ -904,7 +924,7 @@ struct SNWHeaderPill: View {
                     .frame(width: 6, height: 6)
                     .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
                 Text(badge)
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(WxGlassTheme.gold)
             }
             .padding(.horizontal, 8)
@@ -921,7 +941,7 @@ struct SNWHeaderPill: View {
 
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle.uppercased())
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(WxGlassTheme.cyanSoft)
                     .lineLimit(1)
             }

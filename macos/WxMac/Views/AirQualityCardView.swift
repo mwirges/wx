@@ -13,16 +13,15 @@ struct AirQualityCardView: View {
 
     var body: some View {
         WxGlassCard(
-            title: "Air Quality & Smoke Plume",
-            tag: "EPA.AQI",
+            title: "Air Quality",
+            tag: "US EPA",
             accent: aqiColor
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("US EPA AQI")
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                            .tracking(0.5)
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.textMuted)
 
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -46,19 +45,19 @@ struct AirQualityCardView: View {
                                 .frame(width: 6, height: 6)
                                 .shadow(color: aqiColor.opacity(0.8), radius: 2)
 
-                            Text(cat.uppercased())
-                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            Text(cat)
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(aqiColor)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(aqiColor.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().strokeBorder(aqiColor.opacity(0.38), lineWidth: 0.8))
+                        .overlay(Capsule().strokeBorder(aqiColor.opacity(0.38), lineWidth: 1))
 
                         if let uv = airQuality.uvIndex {
                             let uvCat = airQuality.uvCategory ?? "Low"
                             Text("UV \(String(format: "%.1f", uv)) · \(uvCat)")
-                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.cyanSoft)
                         }
                     }
@@ -105,8 +104,8 @@ struct AirQualityCardView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(10)
-                .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-                .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+                .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+                .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 7)], spacing: 7) {
                     if let pm25 = airQuality.pm25 {

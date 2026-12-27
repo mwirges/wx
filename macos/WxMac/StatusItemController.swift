@@ -102,28 +102,36 @@ final class StatusItemController: NSObject, NSMenuItemValidation {
             button.image = NSImage(systemSymbolName: "exclamationmark.icloud", accessibilityDescription: "wx unavailable")
             button.imagePosition = .imageLeading
             button.title = " --"
+            button.setAccessibilityLabel("wx unavailable")
             return
         }
 
         let pip = pipGlyph
+        let hazardDesc: String? = store.hasActiveWarning
+            ? "Weather warning"
+            : (store.hasActiveWatchOrAdvisory ? "Weather watch" : nil)
+        let a11yLabel: String = store.hasActiveWarning
+            ? "wx warning \(store.displayTemp)"
+            : (store.hasActiveWatchOrAdvisory ? "wx watch \(store.displayTemp)" : "wx \(store.displayTemp)")
 
         switch store.menuBarFormat {
         case .compact:
-            button.image = pipSymbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Weather alert") }
+            button.image = pipSymbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: hazardDesc) }
             button.imagePosition = .imageLeading
             button.title = button.image == nil ? store.displayTemp : " \(store.displayTemp)"
 
         case .standard:
             let symbol = pipSymbolName ?? store.statusSymbol
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "wx")
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: hazardDesc ?? "wx")
             button.imagePosition = .imageLeading
             button.title = " \(store.displayTemp)"
 
         case .tactical:
-            button.image = pipSymbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Weather alert") }
+            button.image = pipSymbolName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: hazardDesc) }
             button.imagePosition = .imageLeading
             button.title = button.image == nil ? "\(pip)\(store.tacticalStatusText)" : " \(store.tacticalStatusText)"
         }
+        button.setAccessibilityLabel(a11yLabel)
     }
 
     // ── Dropdown Menu ───────────────────────────────────────────────────────────
@@ -432,7 +440,7 @@ struct MenuBarGridCardView: View {
 
                     if let desc = resolvedDescription, !desc.isEmpty {
                         Text(desc)
-                            .font(.system(size: 8.5, design: .rounded))
+                            .font(.system(size: 11))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                             .lineLimit(1)
                     }
@@ -442,23 +450,23 @@ struct MenuBarGridCardView: View {
 
                 // Warning / Watch Badge
                 if let badge = alertBadge {
-                    HStack(spacing: 2.5) {
+                    HStack(spacing: 3) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 8))
+                            .font(.system(size: 11))
                         Text(badge.text)
-                            .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
+                            .font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(badge.color)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(badge.color.opacity(0.18), in: Capsule())
-                    .overlay(Capsule().strokeBorder(badge.color.opacity(0.50), lineWidth: 0.6))
+                    .background(badge.color.opacity(0.16), in: Capsule())
+                    .overlay(Capsule().strokeBorder(badge.color.opacity(0.45), lineWidth: 1))
                 }
 
                 // Wind Telemetry
                 if !windString.isEmpty {
                     Text(windString)
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textSecondary)
                 }
 
@@ -473,6 +481,7 @@ struct MenuBarGridCardView: View {
                             .foregroundStyle(ConditionSymbol.tint(for: symbol, isNight: isNight))
                         Text(tempString)
                             .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(WxGlassTheme.textPrimary)
                     }
                 }
@@ -482,15 +491,15 @@ struct MenuBarGridCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 isHovered
-                    ? WxGlassTheme.cyan.opacity(0.14)
-                    : (isCurrent ? Color.white.opacity(0.08) : Color.clear),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    ? WxGlassTheme.activityFill
+                    : (isCurrent ? WxGlassTheme.surfaceGrouped : Color.clear),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
-                        isCurrent ? WxGlassTheme.cyan.opacity(0.45) : (isHovered ? Color.white.opacity(0.16) : .clear),
-                        lineWidth: 0.8
+                        isCurrent ? WxGlassTheme.cyan.opacity(0.45) : (isHovered ? WxGlassTheme.surfaceDivider : .clear),
+                        lineWidth: 1
                     )
             )
             .padding(.horizontal, 4)

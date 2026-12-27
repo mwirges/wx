@@ -15,7 +15,7 @@ struct CPCOutlookView: View {
                             .foregroundStyle(WxTheme.snwCyan)
                         if let loc = store.cpcPayload?.location ?? store.payload?.conditions?.location {
                             Text(loc.uppercased())
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(WxTheme.textSecondary)
                         }
                     }
@@ -33,10 +33,10 @@ struct CPCOutlookView: View {
                             }
                             Text(store.isCPCLoading ? "Refreshing…" : "Refresh Outlooks")
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 5.5)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
                     }
                     .buttonStyle(.plain)
@@ -74,9 +74,9 @@ struct CPCOutlookView: View {
                 } else if store.isCPCLoading {
                     VStack(spacing: 8) {
                         ProgressView().controlSize(.regular).tint(WxTheme.snwCyan)
-                        Text("ACQUIRING NOAA CPC 6-10D & 8-14D VECTOR TELEMETRY…")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwCyan)
+                        Text("Loading NOAA CPC 6–10 day & 8–14 day outlooks…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.cyan)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
@@ -87,18 +87,18 @@ struct CPCOutlookView: View {
 
                 // Footer Citation
                 HStack {
-                    Text("NOAA CPC · 6–10 DAY & 8–14 DAY NUMERICAL OUTLOOKS · CLIMATE TEST BED")
-                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                    Text("NOAA CPC · 6–10 Day & 8–14 Day Outlooks")
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textMuted)
                     Spacer()
                     if let refreshed = store.lastCPCRefreshed {
-                        Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        Text("Updated \(WxDateFormatters.formatShortTime(refreshed))")
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textMuted)
                     } else if let fetched = store.cpcPayload?.fetchedAt,
                               let d = WxDateFormatters.parseISO8601(fetched) {
-                        Text("UPDATED · \(WxDateFormatters.formatShortTime(d))")
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        Text("Updated \(WxDateFormatters.formatShortTime(d))")
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textMuted)
                     }
                 }
@@ -117,9 +117,9 @@ struct CPCOutlookView: View {
         let hasShift = shift?.hasShift ?? false
 
         SNWConsoleCard(
-            title: "Synoptic Pattern Shift Heads-Up",
-            tag: "NOAA.CPC.SHIFT",
-            statusColor: hasShift ? WxTheme.snwAmber : WxTheme.snwCyan
+            title: "Pattern Shift",
+            tag: nil,
+            statusColor: hasShift ? WxGlassTheme.waitingText : WxGlassTheme.cyan
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 if let shift, hasShift {
@@ -180,16 +180,16 @@ struct CPCOutlookView: View {
     private func shiftTag(label: String, value: String, icon: String, color: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 9))
+                .font(.system(size: 11))
                 .foregroundStyle(color)
             Text("\(label): \(value)")
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(color)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(color.opacity(0.14), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(0.42), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(color.opacity(0.42), lineWidth: 1))
     }
 
     // ── 2. Horizon Outlook Card (6-10D / 8-14D) ───────────────────────────────────
@@ -234,24 +234,25 @@ struct CPCOutlookView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(color)
                     Text(metric)
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(WxTheme.snwSilver)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WxGlassTheme.textSecondary)
                 }
 
                 Spacer()
 
                 HStack(spacing: 6) {
-                    Text(category.uppercased())
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    Text(category)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(color)
 
                     if probability > 0 {
-                        Text(String(format: "%.0f%% PROB", probability))
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                        Text(String(format: "%.0f%%", probability))
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundStyle(WxGlassTheme.textPrimary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2.5)
-                            .background(color.opacity(0.20), in: Capsule())
+                            .background(color.opacity(0.18), in: Capsule())
                     }
                 }
             }
@@ -260,7 +261,7 @@ struct CPCOutlookView: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(WxTheme.snwChassis.opacity(0.9))
+                        .fill(WxGlassTheme.surfaceDivider)
                         .frame(height: 6)
 
                     let pct = min(1.0, max(0.0, probability / 100.0))

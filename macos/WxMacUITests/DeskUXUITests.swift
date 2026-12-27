@@ -110,8 +110,37 @@ final class DeskUXUITests: XCTestCase {
         let window = app.windows["wx"]
         XCTAssertTrue(window.waitForExistence(timeout: 8))
 
-        XCTAssertTrue(app.staticTexts["BEST OUTDOOR WINDOW"].waitForExistence(timeout: 10), "Best Outdoor Window card missing. \(debugLog())")
-        XCTAssertTrue(app.staticTexts["WFO FORECASTER BRIEFING"].waitForExistence(timeout: 10), "WFO Forecaster Briefing card missing. \(debugLog())")
+        XCTAssertTrue(app.staticTexts["Best Outdoor Window"].waitForExistence(timeout: 10), "Best Outdoor Window card missing. \(debugLog())")
+        XCTAssertTrue(app.staticTexts["WFO Forecaster Briefing"].waitForExistence(timeout: 10), "WFO Forecaster Briefing card missing. \(debugLog())")
+    }
+
+    func testSidebarNavigationAndToggle() throws {
+        let app = try launch()
+        let window = app.windows["wx"]
+        XCTAssertTrue(window.waitForExistence(timeout: 8))
+
+        let surfaceTab = window.buttons["wx.tab.surface"].firstMatch
+        let gridTab = window.buttons["wx.tab.grid"].firstMatch
+        let tacticalTab = window.buttons["wx.tab.tactical"].firstMatch
+        let toggle = window.buttons["wx.sidebar.toggle"].firstMatch
+
+        XCTAssertTrue(surfaceTab.waitForExistence(timeout: 5), "sidebar surface row missing")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "sidebar toggle missing")
+
+        surfaceTab.click()
+        XCTAssertTrue(app.staticTexts["Current Conditions"].waitForExistence(timeout: 5))
+
+        gridTab.click()
+        XCTAssertTrue(app.staticTexts["Command Grid · Sensor Matrix"].waitForExistence(timeout: 5))
+
+        tacticalTab.click()
+        XCTAssertTrue(app.staticTexts["Radar"].waitForExistence(timeout: 5))
+
+        toggle.click()
+        XCTAssertFalse(surfaceTab.waitForExistence(timeout: 2), "sidebar did not collapse after toggle")
+
+        toggle.click()
+        XCTAssertTrue(surfaceTab.waitForExistence(timeout: 3), "sidebar did not reopen after toggle")
     }
 
     private func launch(deskTab: String? = nil) throws -> XCUIApplication {

@@ -18,13 +18,13 @@ struct StormChaseView: View {
                             .foregroundStyle(WxGlassTheme.cyan)
 
                         if let payload = store.chasePayload {
-                            Text("\(payload.totalClusters) ACTIVE CLUSTERS · \(payload.totalAlerts) SEVERE CELLS DETECTED")
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(payload.totalClusters > 0 ? WxTheme.snwAmber : WxTheme.snwGreen)
+                            Text("\(payload.totalClusters) active clusters · \(payload.totalAlerts) severe alerts")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(payload.totalClusters > 0 ? WxGlassTheme.waitingText : WxGlassTheme.nominalGreen)
                         } else {
-                            Text("SCANNING CONUS RADAR & ALERT NETWORK…")
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(WxTheme.textSecondary)
+                            Text("Scanning radar and alert feeds…")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
                         }
                     }
 
@@ -45,10 +45,10 @@ struct StormChaseView: View {
                             }
                             Text((store.isChaseLoading || store.isSPCLoading) ? "Scanning…" : "Scan for Storms")
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 5.5)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
                     }
                     .buttonStyle(.plain)
@@ -104,9 +104,10 @@ struct StormChaseView: View {
                         Button("Retry") {
                             Task { await store.refreshSounding() }
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,23 +124,23 @@ struct StormChaseView: View {
                     }
                 } else if store.isChaseLoading {
                     VStack(spacing: 8) {
-                        ProgressView().controlSize(.regular).tint(WxTheme.snwCyan)
-                        Text("SCANNING NWS HAZARDS & GEOGRAPHIC PROXIMITY GRAPHS…")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwCyan)
+                        ProgressView().controlSize(.regular).tint(WxGlassTheme.cyan)
+                        Text("Scanning NWS hazards & storm clusters…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.cyan)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                 } else {
                     // Empty quiet state
-                    WxGlassCard(title: "CONUS Hazard Intercept Status", tag: "NWS.QUIET", accent: WxGlassTheme.nominalGreen) {
+                    WxGlassCard(title: "Storm Chase", tag: nil, accent: WxGlassTheme.nominalGreen) {
                         HStack(spacing: 12) {
                             Image(systemName: "shield.lefthalf.filled.badge.checkmark")
                                 .font(.system(size: 28))
                                 .foregroundStyle(WxGlassTheme.nominalGreen)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("CONUS Sensor Network Quiet")
-                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                Text("No active storm clusters")
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(WxGlassTheme.textPrimary)
                                 Text("No severe weather clusters currently detected across the contiguous United States. Check back during active convective or winter storm cycles.")
                                     .font(.system(size: 12))
@@ -152,18 +153,18 @@ struct StormChaseView: View {
 
                 // Footer Citation
                 HStack {
-                    Text("NOAA SPC CONVECTIVE INTELLIGENCE & NWS CLUSTER INTERCEPT ENGINE")
-                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                    Text("NOAA SPC & NWS Storm Cluster Data")
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textMuted)
                     Spacer()
                     if let refreshed = store.lastChaseRefreshed {
-                        Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        Text("Updated \(WxDateFormatters.formatShortTime(refreshed))")
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textMuted)
                     } else if let gen = store.chasePayload?.generatedAt,
                               let d = WxDateFormatters.parseISO8601(gen) {
-                        Text("UPDATED · \(WxDateFormatters.formatShortTime(d))")
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        Text("Updated \(WxDateFormatters.formatShortTime(d))")
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textMuted)
                     }
                 }
@@ -214,14 +215,14 @@ struct StormChaseView: View {
                         ForEach(watches) { watch in
                             HStack(spacing: 6) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(WxTheme.snwRed)
-                                Text("ACTIVE WATCH #\(watch.watchNumber) — \(watch.type.uppercased())")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwRed)
+                                    .foregroundStyle(WxGlassTheme.conditionRed)
+                                Text("Watch #\(watch.watchNumber) — \(watch.type)")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.conditionRed)
                                 if let area = watch.areaDesc {
                                     Text("· \(area)")
-                                        .font(.system(size: 8.5, design: .monospaced))
-                                        .foregroundStyle(WxTheme.textSecondary)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(WxGlassTheme.textSecondary)
                                         .lineLimit(1)
                                 }
                                 Spacer()
@@ -230,12 +231,12 @@ struct StormChaseView: View {
                                         NSWorkspace.shared.open(url)
                                     } label: {
                                         Text("Details")
-                                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                            .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(WxGlassTheme.conditionRed)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(WxGlassTheme.conditionRed.opacity(0.16), in: Capsule())
-                                            .overlay(Capsule().strokeBorder(WxGlassTheme.conditionRed.opacity(0.4), lineWidth: 0.8))
+                                            .padding(.horizontal, 9)
+                                            .frame(minHeight: 26)
+                                            .background(WxGlassTheme.conditionRed.opacity(0.14), in: Capsule())
+                                            .overlay(Capsule().strokeBorder(WxGlassTheme.conditionRed.opacity(0.4), lineWidth: 1))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -255,17 +256,17 @@ struct StormChaseView: View {
                                 HStack {
                                     HStack(spacing: 4) {
                                         Image(systemName: "bolt.fill")
-                                            .font(.system(size: 9))
-                                            .foregroundStyle(WxTheme.snwAmber)
-                                        Text("\(mcd.name.uppercased()) · \(mcd.concerning?.uppercased() ?? "MESOSCALE DISCUSSION")")
-                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(WxTheme.snwAmber)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(WxGlassTheme.waitingText)
+                                        Text("\(mcd.name) · \(mcd.concerning ?? "Mesoscale Discussion")")
+                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(WxGlassTheme.waitingText)
                                     }
 
                                     if let prob = mcd.watchProbability, !prob.isEmpty {
-                                        Text("· WATCH PROB: \(prob.uppercased())")
-                                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                            .foregroundStyle(WxTheme.snwGold)
+                                        Text("· Watch prob: \(prob)")
+                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(WxGlassTheme.waitingText)
                                     }
 
                                     Spacer()
@@ -278,21 +279,21 @@ struct StormChaseView: View {
                                                 Text("Open MCD")
                                                 Image(systemName: "arrow.up.right.square")
                                             }
-                                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                            .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(WxGlassTheme.cyan)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(WxGlassTheme.cyan.opacity(0.14), in: Capsule())
-                                            .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.35), lineWidth: 0.8))
+                                            .padding(.horizontal, 9)
+                                            .frame(minHeight: 26)
+                                            .background(WxGlassTheme.activityFill, in: Capsule())
+                                            .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.35), lineWidth: 1))
                                         }
                                         .buttonStyle(.plain)
                                     }
                                 }
 
                                 if let areas = mcd.areasAffected, !areas.isEmpty {
-                                    Text("AREAS: \(areas)")
-                                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(WxTheme.textSecondary)
+                                    Text("Areas: \(areas)")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(WxGlassTheme.textSecondary)
                                 }
 
                                 if let summary = mcd.summary, !summary.isEmpty {
@@ -317,23 +318,23 @@ struct StormChaseView: View {
         let color = spcRiskColor(item.category.code)
         HStack(spacing: 6) {
             Text(day)
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.textSecondary)
             Text(item.category.code)
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(Color(red: 0.03, green: 0.07, blue: 0.14))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(color, in: Capsule())
             Text(item.category.name)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.textPrimary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 5.5)
-        .background(Color.white.opacity(0.06), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(0.55), lineWidth: 0.9))
+        .padding(.vertical, 5)
+        .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+        .overlay(Capsule().strokeBorder(color.opacity(0.55), lineWidth: 1))
     }
 
     // ── Cluster Card ─────────────────────────────────────────────────────────────
@@ -354,27 +355,27 @@ struct StormChaseView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         // States list
                         HStack(spacing: 4) {
-                            Text("AFFECTED:")
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(WxTheme.snwSilver)
+                            Text("Affected:")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
                             ForEach(cluster.states, id: \.self) { st in
                                 Text(st)
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(WxGlassTheme.textPrimary)
                                     .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(Color.white.opacity(0.08), in: Capsule())
-                                    .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.35), lineWidth: 0.7))
+                                    .padding(.vertical, 2)
+                                    .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                             }
 
                             if let spcR = cluster.spcRisk, !spcR.isEmpty && spcR != "NONE" {
                                 Text("SPC · \(spcR)")
-                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(spcRiskColor(spcR))
                                     .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(spcRiskColor(spcR).opacity(0.15), in: Capsule())
-                                    .overlay(Capsule().strokeBorder(spcRiskColor(spcR).opacity(0.45), lineWidth: 0.7))
+                                    .padding(.vertical, 2)
+                                    .background(spcRiskColor(spcR).opacity(0.14), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(spcRiskColor(spcR).opacity(0.45), lineWidth: 1))
                             }
                         }
 
@@ -382,27 +383,27 @@ struct StormChaseView: View {
                         HStack(spacing: 8) {
                             HStack(spacing: 4) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 9))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(cardColor)
-                                Text(cluster.primaryHazard.uppercased())
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                Text(cluster.primaryHazard)
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(cardColor)
                             }
 
-                            Text("·  \(cluster.totalAlerts) ALERT\(cluster.totalAlerts == 1 ? "" : "S")")
-                                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(WxTheme.snwSilver)
+                            Text("· \(cluster.totalAlerts) alert\(cluster.totalAlerts == 1 ? "" : "s")")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
 
                             if !cluster.nearestRadar.isEmpty {
-                                Text("·  RADAR \(cluster.nearestRadar)")
-                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwCyan)
+                                Text("· Radar \(cluster.nearestRadar)")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.cyan)
                             }
 
                             if let stn = cluster.soundingStation, !stn.isEmpty {
-                                Text("·  UPPER-AIR \(stn)")
-                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwAmber)
+                                Text("· Upper-air \(stn)")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.waitingText)
                             }
                         }
 
@@ -410,14 +411,14 @@ struct StormChaseView: View {
                         if let mcdWatch = cluster.mcdWatch, !mcdWatch.isEmpty {
                             HStack(spacing: 4) {
                                 Image(systemName: "bolt.badge.clock.fill")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(WxTheme.snwAmber)
-                                Text("SPC CONTEXT:")
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwSilver)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(WxGlassTheme.waitingText)
+                                Text("SPC context:")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(WxGlassTheme.textSecondary)
                                 Text(mcdWatch)
-                                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwAmber)
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.waitingText)
                                     .lineLimit(1)
                             }
                         }
@@ -433,24 +434,16 @@ struct StormChaseView: View {
                                 Image(systemName: "scope")
                                     .font(.system(size: 11, weight: .bold))
                                 Text("Intercept Radar")
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold))
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                LinearGradient(
-                                    colors: [cardColor.opacity(0.28), cardColor.opacity(0.12)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                in: Capsule()
-                            )
-                            .overlay(Capsule().strokeBorder(cardColor.opacity(0.85), lineWidth: 1))
+                            .frame(minHeight: 28)
+                            .background(cardColor.opacity(0.16), in: Capsule())
+                            .overlay(Capsule().strokeBorder(cardColor.opacity(0.75), lineWidth: 1))
                             .foregroundStyle(WxGlassTheme.textPrimary)
-                            .shadow(color: cardColor.opacity(0.35), radius: 4)
                         }
                         .buttonStyle(.plain)
-                        .help("Jump to this storm cluster and load live Doppler Radar array")
+                        .help("Jump to this storm cluster and load radar")
 
                         if let stn = cluster.soundingStation, !stn.isEmpty {
                             Button {
@@ -460,18 +453,18 @@ struct StormChaseView: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "wind")
-                                        .font(.system(size: 9.5, weight: .bold))
+                                        .font(.system(size: 11, weight: .semibold))
                                     Text("Load Sounding (\(stn))")
-                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(WxGlassTheme.amber.opacity(0.14), in: Capsule())
-                                .overlay(Capsule().strokeBorder(WxGlassTheme.amber.opacity(0.45), lineWidth: 0.8))
-                                .foregroundStyle(WxGlassTheme.amber)
+                                .frame(minHeight: 28)
+                                .background(WxGlassTheme.waitingFill, in: Capsule())
+                                .overlay(Capsule().strokeBorder(WxGlassTheme.waitingText.opacity(0.45), lineWidth: 1))
+                                .foregroundStyle(WxGlassTheme.waitingText)
                             }
                             .buttonStyle(.plain)
-                            .help("Retrieve Upper-Air Sounding and Convective Profile for \(stn)")
+                            .help("Retrieve Upper-Air Sounding for \(stn)")
                         }
                     }
                 }
@@ -481,11 +474,11 @@ struct StormChaseView: View {
                     HStack(spacing: 6) {
                         ForEach(cluster.hazardsCount.sorted(by: { $0.value > $1.value }), id: \.key) { hazard, count in
                             Text("\(hazard) (\(count))")
-                                .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(WxTheme.snwSilver)
-                                .padding(.horizontal, 6)
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(WxTheme.snwChassis.opacity(0.7), in: Capsule())
+                                .background(WxGlassTheme.surfaceGrouped, in: Capsule())
                         }
                     }
                 }
@@ -500,12 +493,12 @@ struct StormChaseView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 8.5, weight: .bold))
-                        Text(isExpanded ? "HIDE ACTIVE WARNING CELLS" : "VIEW \(cluster.cells.count) WARNING CELLS IN CLUSTER")
-                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(isExpanded ? "Hide warning cells" : "View \(cluster.cells.count) warning cells")
+                            .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(WxTheme.snwCyan)
-                    .padding(.top, 2)
+                    .foregroundStyle(WxGlassTheme.cyan)
+                    .frame(minHeight: 26)
                 }
                 .buttonStyle(.plain)
 
@@ -527,13 +520,13 @@ struct StormChaseView: View {
     private func cellRow(cell: AlertCellDTO) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(cell.event.uppercased())
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                Text(cell.event)
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textPrimary)
                 Spacer()
                 if let area = cell.areaDesc {
                     Text(area)
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textMuted)
                         .lineLimit(1)
                 }
@@ -541,14 +534,14 @@ struct StormChaseView: View {
 
             if let headline = cell.headline {
                 Text(headline)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(WxGlassTheme.textSecondary)
                     .lineLimit(2)
             }
         }
         .padding(9)
-        .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-        .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+        .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     private func clusterColor(score: Int) -> Color {
@@ -633,23 +626,23 @@ struct SoundingConsoleCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(stationTitle)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(WxTheme.text)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
                     if let dist = distanceText {
                         Text(dist)
-                            .font(.system(size: 8.5, design: .monospaced))
-                            .foregroundStyle(WxTheme.textSecondary)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
                     }
                     if let prov = providerText {
                         Text(prov)
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwCyan)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.cyan)
                     }
                 }
                 if let time = sounding.timestamp {
-                    Text("OBS CYCLE: \(time)")
-                        .font(.system(size: 8, design: .monospaced))
-                        .foregroundStyle(WxTheme.textTertiary)
+                    Text("Obs cycle: \(time)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textMuted)
                 }
             }
 
@@ -664,10 +657,10 @@ struct SoundingConsoleCard: View {
                             Image(systemName: "chart.line.uptrend.xyaxis")
                             Text("Open Skew-T")
                         }
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                     }
                     .buttonStyle(.plain)
@@ -677,9 +670,9 @@ struct SoundingConsoleCard: View {
                     onClose()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(WxTheme.textTertiary)
-                        .padding(4)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WxGlassTheme.textMuted)
+                        .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close Sounding")

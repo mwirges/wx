@@ -124,6 +124,8 @@ final class WeatherStore: ObservableObject {
     @Published var lastGridRefreshed: Date?
     @Published var lastBriefingRefreshed: Date?
     @Published var lastWindowRefreshed: Date?
+    @Published var lastNowcastRefreshed: Date?
+    @Published var lastSPCRefreshed: Date?
     @Published var radarViewportRevision: Int = 0
 
     @Published var favorites: [WxLocationEntry] = []
@@ -682,6 +684,84 @@ final class WeatherStore: ObservableObject {
         }
     }
 
+    struct FeedFreshness: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let updatedAt: Date?
+        let error: String?
+
+        func isStale(now: Date = Date(), threshold: TimeInterval = 15 * 60) -> Bool {
+            guard let updatedAt else { return true }
+            return now.timeIntervalSince(updatedAt) >= threshold
+        }
+    }
+
+    func activeFeedStatuses(now: Date = Date()) -> [FeedFreshness] {
+        _ = now
+        switch selectedDeskTab {
+        case .dual:
+            return [
+                FeedFreshness(id: "conditions", name: "Conditions", updatedAt: lastRefreshed, error: errorMessage),
+                FeedFreshness(id: "radar", name: "Radar", updatedAt: lastRadarRefreshed, error: radarErrorMessage),
+                FeedFreshness(id: "nowcast", name: "Nowcast", updatedAt: lastNowcastRefreshed, error: nowcastErrorMessage)
+            ]
+        case .weather:
+            return [
+                FeedFreshness(id: "conditions", name: "Conditions", updatedAt: lastRefreshed, error: errorMessage),
+                FeedFreshness(id: "nowcast", name: "Nowcast", updatedAt: lastNowcastRefreshed, error: nowcastErrorMessage),
+                FeedFreshness(id: "briefing", name: "Briefing", updatedAt: lastBriefingRefreshed, error: briefingErrorMessage)
+            ]
+        case .radar:
+            return [
+                FeedFreshness(id: "radar", name: "Radar", updatedAt: lastRadarRefreshed, error: radarErrorMessage)
+            ]
+        case .outlooks:
+            return [
+                FeedFreshness(id: "outlooks", name: "Outlooks", updatedAt: lastCPCRefreshed, error: cpcErrorMessage)
+            ]
+        case .chase:
+            return [
+                FeedFreshness(id: "chase", name: "Storm Chase", updatedAt: lastChaseRefreshed, error: chaseErrorMessage),
+                FeedFreshness(id: "spc", name: "SPC", updatedAt: lastSPCRefreshed, error: spcErrorMessage)
+            ]
+        case .climate:
+            return [
+                FeedFreshness(id: "climate", name: "Climate", updatedAt: lastClimateRefreshed, error: climateErrorMessage),
+                FeedFreshness(id: "history", name: "History", updatedAt: lastHistoryRefreshed, error: historyErrorMessage)
+            ]
+        case .tropics:
+            return [
+                FeedFreshness(id: "tropics", name: "Tropics", updatedAt: lastTropicsRefreshed, error: tropicsErrorMessage)
+            ]
+        case .grid:
+            return [
+                FeedFreshness(id: "grid", name: "Grid", updatedAt: lastGridRefreshed, error: errorMessage)
+            ]
+        }
+    }
+
+    func staleFeedSummary(now: Date = Date(), staleThreshold: TimeInterval = 15 * 60) -> String? {
+        let feeds = activeFeedStatuses(now: now)
+        let failed = feeds.filter { $0.error != nil }
+        if failed.count == 1 {
+            return "\(failed[0].name) failed"
+        } else if failed.count > 1 {
+            let names = failed.prefix(2).map(\.name).joined(separator: " & ")
+            return "\(names) failed"
+        }
+
+        let stale = feeds.filter { $0.updatedAt != nil && $0.isStale(now: now, threshold: staleThreshold) }
+        if stale.count == 1, let updated = stale[0].updatedAt {
+            let mins = max(1, Int(now.timeIntervalSince(updated) / 60))
+            return "\(stale[0].name) \(mins)m old"
+        } else if stale.count > 1 {
+            let names = stale.prefix(2).map(\.name).joined(separator: " & ")
+            return "\(names) stale"
+        }
+
+        return nil
+    }
+
     func parseRadarDate(_ str: String) -> Date? {
         WxDateFormatters.parseISO8601(str)
     }
@@ -990,6 +1070,7 @@ final class WeatherStore: ObservableObject {
                 let res = try await self.backend.fetchSPC(location: loc.isEmpty ? nil : loc)
                 guard !Task.isCancelled, self.spcGen == gen else { return }
                 self.spcPayload = res
+                self.lastSPCRefreshed = Date()
             } catch is CancellationError {
                 return
             } catch {
@@ -1028,6 +1109,7 @@ final class WeatherStore: ObservableObject {
                 let res = try await self.backend.fetchNowcast(location: loc.isEmpty ? nil : loc, units: currentUnits)
                 guard !Task.isCancelled, self.nowcastGen == gen else { return }
                 self.nowcastPayload = res
+                self.lastNowcastRefreshed = Date()
             } catch is CancellationError {
                 return
             } catch {
@@ -1677,5 +1759,6 @@ extension Notification.Name {
     /// Posted by the status-menu Settings… item. AppDelegate presents Settings.
     static let wxOpenSettings = Notification.Name("wxOpenSettings")
     static let wxFocusLocationSearch = Notification.Name("wxFocusLocationSearch")
+    static let wxToggleSidebar = Notification.Name("wxToggleSidebar")
     static let wxPreferencesDidChange = Notification.Name("wxPreferencesDidChange")
 }

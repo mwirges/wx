@@ -283,6 +283,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         // 4. View Menu
         let viewMenuItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
+        let toggleSidebarItem = NSMenuItem(title: "Toggle Sidebar", action: #selector(toggleSidebarAction(_:)), keyEquivalent: "s")
+        toggleSidebarItem.keyEquivalentModifierMask = [.command, .control]
+        toggleSidebarItem.target = self
+        viewMenu.addItem(toggleSidebarItem)
+        viewMenu.addItem(.separator())
+
         let dualModeItem = NSMenuItem(title: "Tactical", action: #selector(selectDualTab(_:)), keyEquivalent: "1")
         dualModeItem.target = self
         viewMenu.addItem(dualModeItem)
@@ -428,6 +434,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         NotificationCenter.default.post(name: .wxFocusLocationSearch, object: nil)
     }
 
+    @objc private func toggleSidebarAction(_ sender: Any?) {
+        showDeskWindow(focus: .userRequested)
+        NotificationCenter.default.post(name: .wxToggleSidebar, object: nil)
+    }
+
     @objc private func refreshAction(_ sender: Any?) {
         Task {
             await store.refreshActiveSurface()
@@ -565,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         let hosting = NSHostingController(rootView: DeskWindowView().environmentObject(store))
         hosting.sizingOptions = []
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 940, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -577,12 +588,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         window.isMovableByWindowBackground = true
         window.backgroundColor = .clear
         window.contentViewController = hosting
-        window.setContentSize(NSSize(width: 940, height: 760))
+        window.setContentSize(NSSize(width: 1180, height: 760))
         window.delegate = self
-        if !window.setFrameUsingName("wxDeskWindow") {
+        if !window.setFrameUsingName("wxDeskWindowV3") {
             window.center()
         }
-        window.setFrameAutosaveName("wxDeskWindow")
+        window.setFrameAutosaveName("wxDeskWindowV3")
         window.isReleasedWhenClosed = false
         deskWindow = window
         orderDesk(window, focus: focus)

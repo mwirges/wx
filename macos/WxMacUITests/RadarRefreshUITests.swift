@@ -112,20 +112,23 @@ final class RadarRefreshUITests: XCTestCase {
     func testSteadyPipWhileHazardAndNoneWhenClear() throws {
         let alerted = try launch(radarSeconds: "600", refreshSeconds: "600", alert: true)
         XCTAssertTrue(alerted.windows["wx"].waitForExistence(timeout: 5))
-        let first = try waitForStatus(alerted, timeout: 8) { $0.contains("🔴") }
+        let first = try waitForStatus(alerted, timeout: 8) { $0.localizedCaseInsensitiveContains("warning") }
         Thread.sleep(forTimeInterval: 2)
         let second = statusTitle(alerted)
-        XCTAssertTrue(first.contains("🔴") && second.contains("🔴"), "pip was not steady: \(first) then \(second)")
-        XCTAssertFalse(first.contains("⭕") || second.contains("⭕"), "pip blinked off")
+        XCTAssertTrue(first.localizedCaseInsensitiveContains("warning") && second.localizedCaseInsensitiveContains("warning"),
+                      "warning indicator was not steady: \(first) then \(second)")
         alerted.terminate()
 
         let clear = try launch(radarSeconds: "600", refreshSeconds: "600", alert: false)
         XCTAssertTrue(clear.windows["wx"].waitForExistence(timeout: 5))
-        let quiet = try waitForStatus(clear, timeout: 8) { !$0.contains("🔴") && !$0.contains("🟠") && ($0.contains("--") || $0.contains("°")) }
+        let quiet = try waitForStatus(clear, timeout: 8) {
+            !$0.localizedCaseInsensitiveContains("warning") && !$0.localizedCaseInsensitiveContains("watch") && ($0.contains("--") || $0.contains("°"))
+        }
         Thread.sleep(forTimeInterval: 2)
         let quietLater = statusTitle(clear)
-        XCTAssertFalse(quiet.contains("🔴") || quiet.contains("🟠") || quietLater.contains("🔴") || quietLater.contains("🟠"),
-                       "clear status showed a pip: \(quiet) then \(quietLater)")
+        XCTAssertFalse(quiet.localizedCaseInsensitiveContains("warning") || quiet.localizedCaseInsensitiveContains("watch")
+                       || quietLater.localizedCaseInsensitiveContains("warning") || quietLater.localizedCaseInsensitiveContains("watch"),
+                       "clear status showed a hazard indicator: \(quiet) then \(quietLater)")
         clear.terminate()
     }
 

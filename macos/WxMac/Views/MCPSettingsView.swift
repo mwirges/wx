@@ -28,15 +28,18 @@ struct GeneralSettingsView: View {
     @State private var launchAtLogin = false
     @State private var loginStatusNote = ""
     @State private var defaultLocation = ""
+    @State private var savedDefaultLocation = ""
     @State private var units = "imperial"
     @State private var provider = ""
     @State private var appearance: WxAppearance = .system
+    @State private var menuBarFormat: MenuBarFormat = .standard
     @State private var weatherIntervalSeconds: TimeInterval = 300
     @State private var radarIntervalSeconds: TimeInterval = 120
     @State private var notificationsEnabled = true
     @State private var alertFilter: WxAlertSeverityFilter = .warningsOnly
     @State private var ready = false
     @State private var saveNote = ""
+    @FocusState private var defaultLocationFocused: Bool
 
     private static var isUITest: Bool {
         ProcessInfo.processInfo.environment["WX_UI_TEST"] == "1"
@@ -52,6 +55,17 @@ struct GeneralSettingsView: View {
                 }
                 .accessibilityIdentifier("settings-appearance")
 
+                Picker("Menu Bar Style", selection: $menuBarFormat) {
+                    ForEach(MenuBarFormat.allCases) { fmt in
+                        Text(fmt.displayName).tag(fmt)
+                    }
+                }
+                .accessibilityIdentifier("settings-menubar-format")
+            } header: {
+                Text("Appearance & Menu Bar")
+            }
+
+            Section {
                 Toggle("Launch wx at Login", isOn: $launchAtLogin)
                     .accessibilityIdentifier("settings-launch-at-login")
                 if !loginStatusNote.isEmpty {
@@ -65,7 +79,16 @@ struct GeneralSettingsView: View {
 
             Section {
                 TextField("Default Location", text: $defaultLocation, prompt: Text("City, ST, ZIP, or blank for auto").foregroundStyle(WxGlassTheme.textMuted))
+                    .focused($defaultLocationFocused)
                     .accessibilityIdentifier("settings-default-location")
+                    .onSubmit {
+                        guard ready else { return }
+                        applyGeneralConfig(refreshWeather: true)
+                    }
+                    .onChange(of: defaultLocationFocused) { _, isFocused in
+                        guard ready, !isFocused, defaultLocation != savedDefaultLocation else { return }
+                        applyGeneralConfig(refreshWeather: true)
+                    }
 
                 Picker("Units", selection: $units) {
                     Text("Imperial (°F, mph)").tag("imperial")
@@ -80,16 +103,10 @@ struct GeneralSettingsView: View {
                 }
                 .accessibilityIdentifier("settings-provider")
 
-                HStack {
-                    Button("Save Location & Provider Defaults") {
-                        applyGeneralConfig(refreshWeather: true)
-                    }
-                    .accessibilityIdentifier("settings-save-defaults")
-                    if !saveNote.isEmpty {
-                        Text(saveNote)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
+                if !saveNote.isEmpty {
+                    Text(saveNote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Location & Units")
@@ -142,6 +159,14 @@ struct GeneralSettingsView: View {
                 NSApp?.appearance = newValue.nsAppearance
             }
         }
+        .onChange(of: menuBarFormat) { _, newValue in
+            guard ready else { return }
+            if let store {
+                store.setMenuBarFormat(newValue)
+            } else {
+                WxConfig.setMenuBarFormat(newValue.rawValue)
+            }
+        }
         .onChange(of: launchAtLogin) { _, newValue in
             guard ready else { return }
             applyLaunchAtLogin(newValue)
@@ -178,6 +203,7 @@ struct GeneralSettingsView: View {
         ready = false
         let cfg = WxConfig.load()
         defaultLocation = cfg.defaultLocation ?? ""
+        savedDefaultLocation = defaultLocation
         units = (cfg.units == "metric") ? "metric" : "imperial"
         provider = cfg.provider ?? ""
         notificationsEnabled = cfg.notifications ?? true
@@ -185,6 +211,13 @@ struct GeneralSettingsView: View {
         radarIntervalSeconds = WxAppPreferences.radarRefreshSeconds
         alertFilter = WxAppPreferences.alertSeverityFilter
         appearance = store?.appearance ?? WxAppPreferences.appearance
+        if let store {
+            menuBarFormat = store.menuBarFormat
+        } else if let raw = cfg.menuBarFormat, let parsed = MenuBarFormat(rawValue: raw.lowercased()) {
+            menuBarFormat = parsed
+        } else {
+            menuBarFormat = .standard
+        }
         if !Self.isUITest {
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
@@ -217,6 +250,7 @@ struct GeneralSettingsView: View {
                 provider: provider,
                 notifications: notificationsEnabled
             )
+            savedDefaultLocation = defaultLocation
             saveNote = "Saved"
             if let store {
                 store.units = units
@@ -256,6 +290,7 @@ struct MCPSettingsView: View {
     @ObservedObject private var supervisor = MCPServerSupervisor.shared
     @State private var enabled = false
     @State private var requireToken = false
+    @State private var selectedHost = "127.0.0.1"
     @State private var ready = false
     @State private var copyNote = ""
 
@@ -280,35 +315,46 @@ struct MCPSettingsView: View {
             }
 
             Section {
-                endpointRow(host: "127.0.0.1", identifier: "ipv4")
-                endpointRow(host: "localhost", identifier: "localhost")
-            } header: {
-                Text("Endpoints")
-            } footer: {
-                Text("Both hosts are this loopback server. Paste either line into a terminal.")
-            }
+                Picker("Host", selection: $selectedHost) {
+                    Text("127.0.0.1").tag("127.0.0.1")
+                    Text("localhost").tag("localhost")
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("mcp-host-picker")
 
-            Section {
+                LabeledContent("Endpoint") {
+                    Text(MCPEndpoint.url(host: selectedHost, port: port))
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("mcp-url")
+                }
+
                 Toggle("Require token", isOn: $requireToken)
                     .accessibilityIdentifier("mcp-require-token")
-                Button("Copy grok mcp add with Authorization header") {
-                    copyHeader(host: "127.0.0.1")
-                }
-                .accessibilityIdentifier("mcp-copy-header")
-                .disabled(!requireToken)
-                Button("Copy localhost add line with header") {
-                    copyHeader(host: "localhost")
-                }
-                .disabled(!requireToken)
-                if !copyNote.isEmpty {
-                    Text(copyNote)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+
+                Text(previewCommand)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("mcp-command-preview")
+
+                HStack(spacing: 10) {
+                    Button("Copy Setup Command") {
+                        copySetupCommand()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("mcp-copy-command")
+
+                    if !copyNote.isEmpty {
+                        Text(copyNote)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } header: {
-                Text("Token")
+                Text("Setup")
             } footer: {
-                Text("Off by default, so grok mcp add works with no header. On a shared Mac, turn this on. The token is stored in a mode 0600 file next to config and is not shown here.")
+                Text("Off by default, so grok mcp add works with no header. On a shared Mac, turn on Require token; the token is stored in a mode 0600 file next to config and is not shown here.")
             }
 
             if supervisor.phase == .error {
@@ -333,6 +379,11 @@ struct MCPSettingsView: View {
         }
     }
 
+    private var previewCommand: String {
+        let base = MCPEndpoint.addLine(host: selectedHost, port: port)
+        return requireToken ? "\(base) --header \"Authorization: Bearer <token>\"" : base
+    }
+
     private var statusTitle: String {
         switch supervisor.phase {
         case .stopped:
@@ -348,25 +399,6 @@ struct MCPSettingsView: View {
 
     private var port: Int {
         supervisor.port == 0 ? MCPEndpoint.defaultPort : supervisor.port
-    }
-
-    @ViewBuilder
-    private func endpointRow(host: String, identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(MCPEndpoint.url(host: host, port: port))
-                .font(.system(.body, design: .monospaced))
-                .textSelection(.enabled)
-                .accessibilityIdentifier("mcp-url-\(identifier)")
-            Text(MCPEndpoint.addLine(host: host, port: port))
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .accessibilityIdentifier("mcp-add-\(identifier)")
-            Button("Copy \(host) add line") {
-                paste(MCPEndpoint.addLine(host: host, port: port), note: "Copied the \(host) add line.")
-            }
-            .accessibilityIdentifier("mcp-copy-\(identifier)")
-        }
-        .padding(.vertical, 2)
     }
 
     private func load() {
@@ -397,15 +429,22 @@ struct MCPSettingsView: View {
         }
     }
 
-    private func copyHeader(host: String) {
-        do {
-            let token = try WxConfig.readMCPToken()
+    private func copySetupCommand() {
+        if requireToken {
+            do {
+                let token = try WxConfig.readMCPToken()
+                paste(
+                    MCPEndpoint.addLineWithHeader(host: selectedHost, port: port, token: token),
+                    note: "Copied command with Authorization header."
+                )
+            } catch {
+                copyNote = error.localizedDescription
+            }
+        } else {
             paste(
-                MCPEndpoint.addLineWithHeader(host: host, port: port, token: token),
-                note: "Copied the \(host) add line with an Authorization header."
+                MCPEndpoint.addLine(host: selectedHost, port: port),
+                note: "Copied setup command."
             )
-        } catch {
-            copyNote = error.localizedDescription
         }
     }
 

@@ -43,9 +43,10 @@ struct ClimateTrendsView: View {
                         Button("Retry") {
                             Task { await store.refreshClimate() }
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
                     }
                     .padding(10)
                     .background(WxGlassTheme.conditionRed.opacity(0.10), in: WxGlassTheme.nestedShape())
@@ -94,23 +95,22 @@ struct ClimateTrendsView: View {
                     Image(systemName: "calendar.day.timeline.left")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(WxTheme.snwCyan)
-                    Text("CLIMATOLOGICAL OBSERVATION ARCHIVE")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .tracking(0.5)
-                        .foregroundStyle(WxTheme.text)
+                    Text("Climate & Observation History")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(WxGlassTheme.textPrimary)
                 }
                 if let loc = store.historyPayload?.location ?? store.locationInput.nilIfEmpty {
-                    Text(loc.uppercased())
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(WxTheme.snwSilver)
+                    Text(loc)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textSecondary)
                 }
             }
 
             Spacer()
 
             if let refreshed = store.lastClimateRefreshed ?? store.lastHistoryRefreshed {
-                Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                Text("Updated \(WxDateFormatters.formatShortTime(refreshed))")
+                    .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(WxGlassTheme.textMuted)
             }
 
@@ -121,8 +121,8 @@ struct ClimateTrendsView: View {
                 rangeButton(days: 30, label: "30 Days")
             }
             .padding(3)
-            .background(Color.black.opacity(0.28), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+            .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+            .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
 
             Button {
                 Task {
@@ -139,10 +139,10 @@ struct ClimateTrendsView: View {
                     }
                     Text((store.isHistoryLoading || store.isClimateLoading) ? "Syncing…" : "Sync")
                 }
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.cyan)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5.5)
+                .frame(minHeight: 28)
                 .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
             }
             .buttonStyle(.plain)
@@ -151,13 +151,8 @@ struct ClimateTrendsView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(WxGlassTheme.cardTintOverlay())
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.9))
+        .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     private func rangeButton(days: Int, label: String) -> some View {
@@ -167,16 +162,16 @@ struct ClimateTrendsView: View {
             Task { await store.refreshHistory() }
         } label: {
             Text(label)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
+                .frame(minHeight: 26)
                 .background(
-                    selectedRange == days ? WxGlassTheme.cyan.opacity(0.24) : Color.clear,
+                    selectedRange == days ? WxGlassTheme.activityFill : Color.clear,
                     in: Capsule()
                 )
                 .overlay(
                     Capsule()
-                        .strokeBorder(selectedRange == days ? WxGlassTheme.cyan.opacity(0.65) : Color.clear, lineWidth: 0.8)
+                        .strokeBorder(selectedRange == days ? WxGlassTheme.cyan.opacity(0.65) : Color.clear, lineWidth: 1)
                 )
                 .foregroundStyle(selectedRange == days ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)
         }
@@ -190,20 +185,20 @@ struct ClimateTrendsView: View {
     private var climateLoadingCard: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small).tint(WxGlassTheme.amber)
-            Text("Acquiring NOAA ACIS climate normals & historical extremes…")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+            Text("Loading climate normals & records…")
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(WxGlassTheme.textSecondary)
             Spacer()
         }
         .padding(10)
-        .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-        .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+        .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+        .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     @ViewBuilder
     private func climateNormalsCard(_ c: ClimateReportDTO) -> some View {
         WxGlassCard(
-            title: "NOAA 30-Year Climate Normals & Records",
+            title: "30-Year Climate Normals & Records",
             tag: c.normalsPeriod ?? "1991–2020",
             accent: WxGlassTheme.amber
         ) {
@@ -246,25 +241,25 @@ struct ClimateTrendsView: View {
 
         HStack(spacing: 8) {
             Image(systemName: "thermometer.transmission")
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(badgeColor)
 
             Text(dep.summary ?? "Climatological Departure Nominal")
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(badgeColor)
 
             Spacer()
 
             if let obs = isMetric ? dep.observedCurrentC : dep.observedCurrentF {
-                Text(String(format: "OBSERVED: %.1f%@", obs, tempUnit))
-                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(WxTheme.textSecondary)
+                Text(String(format: "Observed: %.1f%@", obs, tempUnit))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(WxGlassTheme.textSecondary)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(badgeColor.opacity(0.12), in: Capsule())
-        .overlay(Capsule().strokeBorder(badgeColor.opacity(0.38), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(badgeColor.opacity(0.38), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -275,50 +270,50 @@ struct ClimateTrendsView: View {
         let pcpn = isMetric ? norm.normalPrecipMm : norm.normalPrecipIn
 
         VStack(alignment: .leading, spacing: 6) {
-            Text("TODAY'S 30-YR NORMALS")
-                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(WxTheme.snwAmber)
+            Text("Today's Normals")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.waitingText)
 
-            Divider().overlay(WxTheme.border.opacity(0.3))
+            Divider().overlay(WxGlassTheme.surfaceDivider)
 
-            climateStatRow(label: "NORMAL HIGH", value: hi.map { String(format: "%.0f%@", $0, tempUnit) } ?? "--", color: WxTheme.snwRed)
-            climateStatRow(label: "NORMAL LOW", value: lo.map { String(format: "%.0f%@", $0, tempUnit) } ?? "--", color: WxTheme.snwCyan)
-            climateStatRow(label: "NORMAL MEAN", value: mean.map { String(format: "%.1f%@", $0, tempUnit) } ?? "--", color: WxTheme.text)
-            climateStatRow(label: "NORMAL PRECIP", value: pcpn.map { String(format: "%.2f %@", $0, precipUnit) } ?? "--", color: WxTheme.snwGreen)
+            climateStatRow(label: "High", value: hi.map { String(format: "%.0f%@", $0, tempUnit) } ?? "--", color: WxGlassTheme.conditionRed)
+            climateStatRow(label: "Low", value: lo.map { String(format: "%.0f%@", $0, tempUnit) } ?? "--", color: WxGlassTheme.cyan)
+            climateStatRow(label: "Mean", value: mean.map { String(format: "%.1f%@", $0, tempUnit) } ?? "--", color: WxGlassTheme.textPrimary)
+            climateStatRow(label: "Precip", value: pcpn.map { String(format: "%.2f %@", $0, precipUnit) } ?? "--", color: WxGlassTheme.nominalGreen)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-        .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+        .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     @ViewBuilder
     private func recordsPanel(_ rec: DailyRecordsDTO) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("ALL-TIME DAILY RECORDS")
-                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(WxTheme.snwGold)
+                Text("Daily Records")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(WxGlassTheme.waitingText)
                 Spacer()
                 if let sampled = rec.totalYearsSampled {
-                    Text("\(sampled) YRS")
-                        .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(WxTheme.snwSilver)
+                    Text("\(sampled) yrs")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(WxGlassTheme.textMuted)
                 }
             }
 
-            Divider().overlay(WxTheme.border.opacity(0.3))
+            Divider().overlay(WxGlassTheme.surfaceDivider)
 
-            climateRecordRow(label: "RECORD HIGH", record: rec.recordHigh, isTemp: true, color: WxTheme.snwRed)
-            climateRecordRow(label: "RECORD LOW", record: rec.recordLow, isTemp: true, color: WxTheme.snwCyan)
-            climateRecordRow(label: "MAX PRECIP", record: rec.recordPrecip, isTemp: false, color: WxTheme.snwGreen)
-            climateRecordRow(label: "COLDEST HIGH", record: rec.coldestHigh, isTemp: true, color: WxTheme.snwSilver)
-            climateRecordRow(label: "WARMEST LOW", record: rec.warmestLow, isTemp: true, color: WxTheme.snwSilver)
+            climateRecordRow(label: "High", record: rec.recordHigh, isTemp: true, color: WxGlassTheme.conditionRed)
+            climateRecordRow(label: "Low", record: rec.recordLow, isTemp: true, color: WxGlassTheme.cyan)
+            climateRecordRow(label: "Max precip", record: rec.recordPrecip, isTemp: false, color: WxGlassTheme.nominalGreen)
+            climateRecordRow(label: "Coldest high", record: rec.coldestHigh, isTemp: true, color: WxGlassTheme.textSecondary)
+            climateRecordRow(label: "Warmest low", record: rec.warmestLow, isTemp: true, color: WxGlassTheme.textSecondary)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-        .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+        .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -326,34 +321,34 @@ struct ClimateTrendsView: View {
         let hi = isMetric ? monthly.normalAvgHighC : monthly.normalAvgHighF
         let lo = isMetric ? monthly.normalAvgLowC : monthly.normalAvgLowF
         let pcpn = isMetric ? monthly.normalTotalPrecipMm : monthly.normalTotalPrecipIn
-        let month = (monthly.monthName ?? "MONTH").uppercased()
+        let month = monthly.monthName ?? "Month"
 
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(month) NORMALS")
-                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(WxTheme.snwCyan)
+            Text("\(month) Normals")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.cyan)
 
-            Divider().overlay(WxTheme.border.opacity(0.3))
+            Divider().overlay(WxGlassTheme.surfaceDivider)
 
-            climateStatRow(label: "AVG HIGH", value: hi.map { String(format: "%.1f%@", $0, tempUnit) } ?? "--", color: WxTheme.snwRed)
-            climateStatRow(label: "AVG LOW", value: lo.map { String(format: "%.1f%@", $0, tempUnit) } ?? "--", color: WxTheme.snwCyan)
-            climateStatRow(label: "TOTAL PRECIP", value: pcpn.map { String(format: "%.2f %@", $0, precipUnit) } ?? "--", color: WxTheme.snwGreen)
-            climateStatRow(label: "STATUS", value: "30-YR BASELINE", color: WxTheme.snwSilver)
+            climateStatRow(label: "Avg high", value: hi.map { String(format: "%.1f%@", $0, tempUnit) } ?? "--", color: WxGlassTheme.conditionRed)
+            climateStatRow(label: "Avg low", value: lo.map { String(format: "%.1f%@", $0, tempUnit) } ?? "--", color: WxGlassTheme.cyan)
+            climateStatRow(label: "Total precip", value: pcpn.map { String(format: "%.2f %@", $0, precipUnit) } ?? "--", color: WxGlassTheme.nominalGreen)
+            climateStatRow(label: "Baseline", value: "30-yr", color: WxGlassTheme.textSecondary)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-        .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+        .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     private func climateStatRow(label: String, value: String, color: Color) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 8, weight: .medium, design: .monospaced))
-                .foregroundStyle(WxTheme.snwSilver)
+                .font(.system(size: 11))
+                .foregroundStyle(WxGlassTheme.textSecondary)
             Spacer()
             Text(value)
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(color)
         }
     }
@@ -376,16 +371,16 @@ struct ClimateTrendsView: View {
 
         return HStack(spacing: 4) {
             Text(label)
-                .font(.system(size: 8, weight: .medium, design: .monospaced))
-                .foregroundStyle(WxTheme.snwSilver)
+                .font(.system(size: 11))
+                .foregroundStyle(WxGlassTheme.textSecondary)
             Spacer()
             Text(valStr)
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(color)
             if !yrsStr.isEmpty {
                 Text(yrsStr)
-                    .font(.system(size: 7.5, design: .monospaced))
-                    .foregroundStyle(WxTheme.textSecondary)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(WxGlassTheme.textMuted)
             }
         }
     }
@@ -443,9 +438,9 @@ struct ClimateTrendsView: View {
                     legendItem(color: WxTheme.snwCyan.opacity(0.2), label: "ENVELOPE")
                     Spacer()
                     if let avgH = (isMetric ? summary.avgTempMaxC : summary.avgTempMaxF) {
-                        Text(String(format: "AVG MAX: %.1f%@", avgH, tempUnit))
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwRed.opacity(0.85))
+                        Text(String(format: "Avg high: %.1f%@", avgH, tempUnit))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.conditionRed)
                     }
                 }
                 .padding(.bottom, 4)
@@ -512,8 +507,8 @@ struct ClimateTrendsView: View {
                         AxisValueLabel {
                             if let doubleValue = value.as(Double.self) {
                                 Text("\(Int(round(doubleValue)))°")
-                                    .font(.system(size: 8, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwSilver)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.textSecondary)
                             }
                         }
                     }
@@ -521,12 +516,12 @@ struct ClimateTrendsView: View {
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: min(days.count, 8))) { _ in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
-                            .foregroundStyle(WxTheme.border.opacity(0.3))
+                            .foregroundStyle(WxGlassTheme.surfaceDivider)
                         AxisTick(stroke: StrokeStyle(lineWidth: 0.5))
-                            .foregroundStyle(WxTheme.border)
+                            .foregroundStyle(WxGlassTheme.surfaceDivider)
                         AxisValueLabel()
-                            .font(.system(size: 8, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwSilver)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
                     }
                 }
                 .frame(height: 180)
@@ -545,9 +540,9 @@ struct ClimateTrendsView: View {
                     legendItem(color: WxTheme.snwGreen, label: "PRECIPITATION (\(precipUnit.uppercased()))")
                     Spacer()
                     if let tot = (isMetric ? summary.totalPrecipMm : summary.totalPrecipIn) {
-                        Text(String(format: "TOTAL: %.2f %@", tot, precipUnit))
-                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwGreen)
+                        Text(String(format: "Total: %.2f %@", tot, precipUnit))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.nominalGreen)
                     }
                 }
                 .padding(.bottom, 4)
@@ -580,8 +575,8 @@ struct ClimateTrendsView: View {
                         AxisValueLabel {
                             if let doubleValue = value.as(Double.self) {
                                 Text(String(format: isMetric ? "%.0f" : "%.2f", doubleValue))
-                                    .font(.system(size: 8, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwSilver)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.textSecondary)
                             }
                         }
                     }
@@ -589,12 +584,12 @@ struct ClimateTrendsView: View {
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: min(days.count, 8))) { _ in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
-                            .foregroundStyle(WxTheme.border.opacity(0.3))
+                            .foregroundStyle(WxGlassTheme.surfaceDivider)
                         AxisTick(stroke: StrokeStyle(lineWidth: 0.5))
-                            .foregroundStyle(WxTheme.border)
+                            .foregroundStyle(WxGlassTheme.surfaceDivider)
                         AxisValueLabel()
-                            .font(.system(size: 8, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwSilver)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
                     }
                 }
                 .frame(height: 120)
@@ -607,33 +602,33 @@ struct ClimateTrendsView: View {
 
     @ViewBuilder
     private func observationsTable(_ days: [HistoryDayDTO]) -> some View {
-        WxGlassCard(title: "Surface Observation Telemetry Log", tag: "CLIM.LOG") {
+        WxGlassCard(title: "Observation History", tag: nil) {
             VStack(spacing: 2) {
                 // Table Header
                 HStack(spacing: 6) {
-                    Text("DATE")
+                    Text("Date")
                         .frame(width: 82, alignment: .leading)
-                    Text("CONDITIONS")
+                    Text("Conditions")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("HIGH / LOW")
+                    Text("High / Low")
                         .frame(width: 95, alignment: .trailing)
-                    Text("PRECIP")
+                    Text("Precip")
                         .frame(width: 65, alignment: .trailing)
-                    Text("WIND")
+                    Text("Wind")
                         .frame(width: 68, alignment: .trailing)
                 }
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.textMuted)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.06), in: WxGlassTheme.nestedShape())
+                .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
 
-                // Table Rows (Subtle Translucent Row Striping)
+                // Table Rows
                 let reversedDays = Array(days.reversed())
                 ForEach(Array(reversedDays.enumerated()), id: \.element.id) { idx, d in
                     HStack(spacing: 6) {
                         Text(formatRowDate(d.date))
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textPrimary)
                             .frame(width: 82, alignment: .leading)
 
@@ -643,7 +638,7 @@ struct ClimateTrendsView: View {
                                 .symbolRenderingMode(.hierarchical)
                                 .foregroundStyle(WxGlassTheme.cyan)
                             Text(d.description ?? "Observed")
-                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(WxGlassTheme.textSecondary)
                                 .lineLimit(1)
                         }
@@ -653,33 +648,35 @@ struct ClimateTrendsView: View {
                         let l = isMetric ? d.tempMinC : d.tempMinF
                         HStack(spacing: 3) {
                             Text(h.map { String(format: "%.0f°", $0) } ?? "--")
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .font(.system(size: 11.5, weight: .bold))
+                                .monospacedDigit()
                                 .foregroundStyle(WxGlassTheme.conditionRed)
                             Text("/")
-                                .font(.system(size: 9.5, design: .rounded))
+                                .font(.system(size: 11))
                                 .foregroundStyle(WxGlassTheme.textMuted)
                             Text(l.map { String(format: "%.0f°", $0) } ?? "--")
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .font(.system(size: 11.5, weight: .bold))
+                                .monospacedDigit()
                                 .foregroundStyle(WxGlassTheme.cyan)
                         }
                         .frame(width: 95, alignment: .trailing)
 
                         let p = (isMetric ? d.precipMm : d.precipIn) ?? 0
                         Text(p > 0 ? String(format: isMetric ? "%.1f mm" : "%.2f\"", p) : "0.00")
-                            .font(.system(size: 10, weight: p > 0 ? .bold : .regular, design: .monospaced))
-                            .foregroundStyle(p > 0 ? WxGlassTheme.nominalGreen : WxGlassTheme.textMuted.opacity(0.6))
+                            .font(.system(size: 11, weight: p > 0 ? .bold : .regular, design: .monospaced))
+                            .foregroundStyle(p > 0 ? WxGlassTheme.nominalGreen : WxGlassTheme.textMuted)
                             .frame(width: 65, alignment: .trailing)
 
                         let w = (isMetric ? d.windMaxKph : d.windMaxMph) ?? 0
                         Text(String(format: "%.0f %@", w, windUnit))
-                            .font(.system(size: 10, design: .monospaced))
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                             .frame(width: 68, alignment: .trailing)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6.5)
                     .background(
-                        idx.isMultiple(of: 2) ? Color.clear : Color.white.opacity(0.035),
+                        idx.isMultiple(of: 2) ? Color.clear : WxGlassTheme.surfaceGrouped.opacity(0.65),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
                 }
@@ -693,7 +690,7 @@ struct ClimateTrendsView: View {
                 .fill(color)
                 .frame(width: 7, height: 7)
             Text(label)
-                .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(WxGlassTheme.textSecondary)
         }
     }
@@ -716,10 +713,10 @@ struct ClimateTrendsView: View {
     @ViewBuilder
     private var loadingView: some View {
         VStack(spacing: 8) {
-            ProgressView().controlSize(.regular).tint(WxTheme.snwCyan)
-            Text("DOWNLINKING HISTORICAL REANALYSIS TELEMETRY…")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(WxTheme.snwCyan)
+            ProgressView().controlSize(.regular).tint(WxGlassTheme.cyan)
+            Text("Loading historical observations…")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.cyan)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
@@ -730,15 +727,16 @@ struct ClimateTrendsView: View {
         VStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.title2)
-                .foregroundStyle(WxTheme.snwRed)
-            Text("// TELEMETRY FAULT: \(err)")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(WxTheme.snwRed)
-            Button("RETRY ARCHIVE FETCH") {
+                .foregroundStyle(WxGlassTheme.conditionRed)
+            Text("Couldn't load history: \(err)")
+                .font(.system(size: 11.5))
+                .foregroundStyle(WxGlassTheme.conditionRed)
+            Button("Retry") {
                 Task { await store.refreshHistory() }
             }
-            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-            .foregroundStyle(WxTheme.snwCyan)
+            .buttonStyle(.bordered)
+            .frame(minHeight: 28)
+            .font(.system(size: 11, weight: .semibold))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
@@ -749,15 +747,17 @@ struct ClimateTrendsView: View {
         VStack(spacing: 8) {
             Image(systemName: "calendar.badge.clock")
                 .font(.title)
-                .foregroundStyle(WxTheme.snwCyan.opacity(0.6))
-            Text("CLIMATOLOGICAL ARCHIVE READY")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(WxTheme.textSecondary)
-            Button("ACQUIRE OBSERVATIONS") {
+                .foregroundStyle(WxGlassTheme.cyan.opacity(0.6))
+            Text("Observation history ready")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.textSecondary)
+            Button("Load Observations") {
                 Task { await store.refreshHistory() }
             }
-            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-            .foregroundStyle(WxTheme.snwCyan)
+            .buttonStyle(.borderedProminent)
+            .tint(WxGlassTheme.cyan)
+            .frame(minHeight: 28)
+            .font(.system(size: 11, weight: .semibold))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)

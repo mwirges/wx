@@ -18,22 +18,22 @@ struct TropicsView: View {
 
                         if let payload = store.tropicsPayload?.tropics {
                             let count = payload.totalActive
-                            let text = count > 0 ? "\(count) ACTIVE TROPICAL CYCLONE\(count == 1 ? "" : "S") DETECTED" : "ALL BASINS QUIET · NO ACTIVE CYCLONES"
+                            let text = count > 0 ? "\(count) active tropical cyclone\(count == 1 ? "" : "s")" : "All basins quiet"
                             Text(text)
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(count > 0 ? WxTheme.snwAmber : WxTheme.snwGreen)
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(count > 0 ? WxGlassTheme.waitingText : WxGlassTheme.nominalGreen)
                         } else {
-                            Text("SCANNING ATLANTIC & PACIFIC BASIN FEEDS…")
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(WxTheme.textSecondary)
+                            Text("Scanning Atlantic & Pacific basins…")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
                         }
                     }
 
                     Spacer()
 
                     if let refreshed = store.lastTropicsRefreshed {
-                        Text("UPDATED · \(WxDateFormatters.formatShortTime(refreshed))")
-                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        Text("Updated \(WxDateFormatters.formatShortTime(refreshed))")
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textMuted)
                     }
 
@@ -50,10 +50,10 @@ struct TropicsView: View {
                             }
                             Text(store.isTropicsLoading ? "Scanning…" : "Scan Basins")
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 5.5)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
                     }
                     .buttonStyle(.plain)
@@ -86,16 +86,16 @@ struct TropicsView: View {
                     }
                 } else if store.isTropicsLoading {
                     VStack(spacing: 8) {
-                        ProgressView().controlSize(.regular).tint(WxTheme.snwCyan)
-                        Text("SCANNING NOAA NHC ADVISORIES & TRACK FORECASTS…")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwCyan)
+                        ProgressView().controlSize(.regular).tint(WxGlassTheme.cyan)
+                        Text("Scanning NOAA NHC advisories…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.cyan)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                 } else {
                     // Empty quiet state
-                    WxGlassCard(title: "National Hurricane Center Status", tag: "NHC.QUIET", accent: WxGlassTheme.nominalGreen) {
+                    WxGlassCard(title: "Tropical Outlook", tag: nil, accent: WxGlassTheme.nominalGreen) {
                         HStack(spacing: 12) {
                             Image(systemName: "shield.lefthalf.filled.badge.checkmark")
                                 .font(.system(size: 28))
@@ -142,20 +142,20 @@ struct TropicsView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
                             Text("[\(d.id)]")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(WxTheme.snwAmber)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.waitingText)
                             Text(d.name)
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(WxTheme.text)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(WxGlassTheme.textPrimary)
                             Text("· \(d.basin) Basin")
-                                .font(.system(size: 8.5, design: .monospaced))
-                                .foregroundStyle(WxTheme.textSecondary)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
                             Spacer()
                         }
 
                         HStack(spacing: 8) {
-                            formationPill(label: "48-HOUR", chance: d.chance48h, cat: d.category48h)
-                            formationPill(label: "7-DAY", chance: d.chance7d, cat: d.category7d)
+                            formationPill(label: "48-hour", chance: d.chance48h, cat: d.category48h)
+                            formationPill(label: "7-day", chance: d.chance7d, cat: d.category7d)
                         }
 
                         if let summary = d.summary, !summary.isEmpty {
@@ -166,8 +166,8 @@ struct TropicsView: View {
                         }
                     }
                     .padding(10)
-                    .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-                    .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+                    .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+                    .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                 }
             }
         }
@@ -178,16 +178,16 @@ struct TropicsView: View {
         let color = chanceColor(chance)
         HStack(spacing: 5) {
             Text(label)
-                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(WxGlassTheme.textSecondary)
-            Text("\(chance)% · \(cat.uppercased())")
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+            Text("\(chance)% · \(cat)")
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(color)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 3.5)
         .background(color.opacity(0.14), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(0.42), lineWidth: 0.8))
+        .overlay(Capsule().strokeBorder(color.opacity(0.42), lineWidth: 1))
     }
 
     private func chanceColor(_ chance: Int) -> Color {
@@ -209,10 +209,10 @@ struct TropicsView: View {
                             Image(systemName: "map.fill")
                             Text("Atlantic 7-Day Outlook")
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                     }
                     .buttonStyle(.plain)
@@ -226,10 +226,10 @@ struct TropicsView: View {
                             Image(systemName: "map.fill")
                             Text("East Pacific 7-Day Outlook")
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                     }
                     .buttonStyle(.plain)
@@ -281,20 +281,20 @@ struct TropicalStormCard: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text("POSITION: \(storm.locationText)")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(WxTheme.text)
+                            Text("Position: \(storm.locationText)")
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textPrimary)
                             if let dist = storm.distanceMiles {
                                 Text("· \(Int(dist)) mi away")
-                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(WxTheme.snwCyan)
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(WxGlassTheme.cyan)
                             }
                         }
 
                         if let prox = storm.proximityText, !prox.isEmpty {
                             Text(prox)
-                                .font(.system(size: 8.5, design: .monospaced))
-                                .foregroundStyle(WxTheme.textSecondary)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
                         }
                     }
 
@@ -307,14 +307,14 @@ struct TropicalStormCard: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "hurricane")
-                                        .font(.system(size: 9.5, weight: .bold))
+                                        .font(.system(size: 11, weight: .semibold))
                                     Text("Track & Cone")
-                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(statusColor.opacity(0.16), in: Capsule())
-                                .overlay(Capsule().strokeBorder(statusColor.opacity(0.5), lineWidth: 0.8))
+                                .frame(minHeight: 28)
+                                .background(statusColor.opacity(0.14), in: Capsule())
+                                .overlay(Capsule().strokeBorder(statusColor.opacity(0.5), lineWidth: 1))
                                 .foregroundStyle(statusColor)
                             }
                             .buttonStyle(.plain)
@@ -326,12 +326,12 @@ struct TropicalStormCard: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "scope")
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .font(.system(size: 11, weight: .semibold))
                                 Text("Radar")
-                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold))
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .frame(minHeight: 28)
                             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                             .foregroundStyle(WxGlassTheme.cyan)
                         }
@@ -365,8 +365,8 @@ struct TropicalStormCard: View {
                 if let headline = storm.headline, !headline.isEmpty {
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(WxGlassTheme.amber)
+                            .font(.system(size: 11))
+                            .foregroundStyle(WxGlassTheme.waitingText)
                         Text(headline)
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(WxGlassTheme.textPrimary)
@@ -383,10 +383,10 @@ struct TropicalStormCard: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 5) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 9.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(WxGlassTheme.conditionRed)
                             Text("Active Coastal Watches / Warnings")
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.conditionRed)
                         }
                         ForEach(watches, id: \.self) { w in
@@ -398,7 +398,7 @@ struct TropicalStormCard: View {
                     .padding(9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(WxGlassTheme.conditionRed.opacity(0.10), in: WxGlassTheme.nestedShape())
-                    .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.conditionRed.opacity(0.32), lineWidth: 0.8))
+                    .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.conditionRed.opacity(0.32), lineWidth: 1))
                 }
 
                 // Bulletins Links
@@ -411,12 +411,12 @@ struct TropicalStormCard: View {
                                 Text("Public Advisory")
                                 Image(systemName: "arrow.up.right.square")
                             }
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 4.5)
-                            .background(Color.white.opacity(0.06), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                            .frame(minHeight: 28)
+                            .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                            .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
@@ -429,12 +429,12 @@ struct TropicalStormCard: View {
                                 Text("Forecast Discussion")
                                 Image(systemName: "arrow.up.right.square")
                             }
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 4.5)
-                            .background(Color.white.opacity(0.06), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                            .frame(minHeight: 28)
+                            .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                            .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }

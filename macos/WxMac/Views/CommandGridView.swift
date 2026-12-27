@@ -93,44 +93,46 @@ struct CommandGridView: View {
             if totalAlertsCount > 0 {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 9))
-                    Text("\(totalAlertsCount) ACTIVE WARNINGS")
-                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .font(.system(size: 11))
+                    Text("\(totalAlertsCount) Active")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .foregroundStyle(WxTheme.snwRed)
-                .padding(.horizontal, 8)
+                .foregroundStyle(WxGlassTheme.conditionRed)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(WxTheme.snwRed.opacity(0.15), in: Capsule())
-                .overlay(Capsule().strokeBorder(WxTheme.snwRed.opacity(0.4), lineWidth: 0.8))
+                .background(WxGlassTheme.conditionRed.opacity(0.12), in: Capsule())
+                .overlay(Capsule().strokeBorder(WxGlassTheme.conditionRed.opacity(0.4), lineWidth: 1))
             } else {
                 HStack(spacing: 4) {
-                    Circle().fill(WxTheme.snwGreen).frame(width: 5, height: 5)
-                    Text("ALL STATIONS NOMINAL")
-                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    Circle().fill(WxGlassTheme.nominalGreen).frame(width: 6, height: 6)
+                    Text("All nominal")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .foregroundStyle(WxTheme.snwGreen)
-                .padding(.horizontal, 8)
+                .foregroundStyle(WxGlassTheme.nominalGreen)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(WxTheme.snwGreen.opacity(0.12), in: Capsule())
-                .overlay(Capsule().strokeBorder(WxTheme.snwGreen.opacity(0.35), lineWidth: 0.8))
+                .background(WxGlassTheme.nominalFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(WxGlassTheme.nominalGreen.opacity(0.35), lineWidth: 1))
             }
 
             // Temperature extremes
             if let w = warmestStation, let c = coolestStation, store.gridCards.count > 1 {
                 HStack(spacing: 6) {
-                    Text(String(format: "MAX %.0f°", w.temp))
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                    Text(String(format: "High %.0f°", w.temp))
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
                         .foregroundStyle(WxGlassTheme.conditionRed)
                     Text("·")
                         .foregroundStyle(WxGlassTheme.textMuted)
-                    Text(String(format: "MIN %.0f°", c.temp))
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                    Text(String(format: "Low %.0f°", c.temp))
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
                         .foregroundStyle(WxGlassTheme.cyan)
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(Color.white.opacity(0.06), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                .padding(.vertical, 4)
+                .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
             }
 
             // Sync All Button
@@ -145,10 +147,10 @@ struct CommandGridView: View {
                     }
                     Text(store.isGridLoading ? "Syncing…" : "Sync All")
                 }
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.cyan)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5.5)
+                .frame(minHeight: 28)
                 .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: true)
             }
             .buttonStyle(.plain)
@@ -157,13 +159,8 @@ struct CommandGridView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(WxGlassTheme.cardTintOverlay())
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.9))
+        .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     // ── Add Station Bar ────────────────────────────────────────────────────────────
@@ -205,19 +202,16 @@ struct CommandGridView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                     Text("Pin to Grid")
-                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .foregroundStyle(Color(red: 0.03, green: 0.07, blue: 0.14))
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5.5)
-                .background(
-                    LinearGradient(colors: [WxGlassTheme.cyanSoft, WxGlassTheme.cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: Capsule()
-                )
+                .frame(minHeight: 28)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderedProminent)
+            .tint(WxGlassTheme.cyan)
+            .controlSize(.small)
             .disabled(newLocationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 14)
@@ -247,7 +241,7 @@ struct CommandGridView: View {
 
     @ViewBuilder
     private func stationCard(_ card: LocationGridCardData) -> some View {
-        let stationTag = card.payload?.conditions?.station ?? "STN.LIVE"
+        let stationTag = card.payload?.conditions?.station
         WxGlassCard(title: card.displayName, tag: stationTag) {
             VStack(alignment: .leading, spacing: 10) {
                 if card.isLoading || card.lastUpdated != nil {
@@ -255,7 +249,7 @@ struct CommandGridView: View {
                         if let loc = card.payload?.conditions?.location,
                            loc.caseInsensitiveCompare(card.displayName) != .orderedSame {
                             Text(loc)
-                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(WxGlassTheme.textMuted)
                                 .lineLimit(1)
                         }
@@ -264,20 +258,29 @@ struct CommandGridView: View {
                             ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
                         } else if let updated = card.lastUpdated {
                             Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(WxGlassTheme.textMuted)
                         }
                     }
                 }
 
                 if let err = card.errorMessage {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(WxGlassTheme.conditionRed)
                         Text(err)
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(WxGlassTheme.conditionRed)
                             .lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button("Retry") {
+                            Task { await store.refreshSingleGridCard(card.locationKey) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityLabel("Retry \(card.displayName)")
                     }
                     .padding(.vertical, 6)
                 } else if let p = card.payload, let cond = p.conditions {
@@ -287,12 +290,14 @@ struct CommandGridView: View {
                             let tempVal = isMetric ? cond.temperatureC : cond.temperatureF
                             Text(tempVal.map { String(format: "%.0f°", $0) } ?? "--")
                                 .font(.system(size: 36, weight: .bold, design: .rounded))
+                                .monospacedDigit()
                                 .foregroundStyle(WxGlassTheme.textPrimary)
 
                             let feelsVal = isMetric ? cond.feelsLikeC : cond.feelsLikeF
                             if let fl = feelsVal {
                                 Text(String(format: "%@ %.0f°", cond.feelsLikeLabel, fl))
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .monospacedDigit()
                                     .foregroundStyle(WxGlassTheme.textSecondary)
                             }
                         }
@@ -308,33 +313,33 @@ struct CommandGridView: View {
                                 .foregroundStyle(ConditionSymbol.tint(for: sym, isNight: cardNight))
 
                             Text(ConditionSymbol.resolvedDescription(for: p) ?? "Observed")
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.textSecondary)
                                 .lineLimit(1)
                         }
                     }
 
-                    Divider().overlay(Color.white.opacity(0.10))
+                    Divider().overlay(WxGlassTheme.surfaceDivider)
 
                     // Secondary Metrics (Concentric Capsules)
                     HStack(spacing: 6) {
                         if let h = cond.humidityPct {
-                            metricPill(label: "HUM", value: String(format: "%.0f%%", h))
+                            metricPill(label: "Humidity", value: String(format: "%.0f%%", h))
                         }
                         if let w = (isMetric ? cond.windKph : cond.windMph) {
                             let dir = cond.windDirection ?? ""
                             let unit = isMetric ? "km/h" : "mph"
                             if let g = (isMetric ? cond.windGustKph : cond.windGustMph), g > 0 {
-                                metricPill(label: "WIND", value: String(format: "%@ %.0fG%.0f %@", dir, w, g, unit).trimmingCharacters(in: .whitespaces))
+                                metricPill(label: "Wind", value: String(format: "%@ %.0fG%.0f %@", dir, w, g, unit).trimmingCharacters(in: .whitespaces))
                             } else {
-                                metricPill(label: "WIND", value: String(format: "%@ %.0f %@", dir, w, unit).trimmingCharacters(in: .whitespaces))
+                                metricPill(label: "Wind", value: String(format: "%@ %.0f %@", dir, w, unit).trimmingCharacters(in: .whitespaces))
                             }
                         } else if let g = (isMetric ? cond.windGustKph : cond.windGustMph), g > 0 {
                             let unit = isMetric ? "km/h" : "mph"
-                            metricPill(label: "WIND", value: String(format: "G%.0f %@", g, unit))
+                            metricPill(label: "Wind", value: String(format: "G%.0f %@", g, unit))
                         }
                         if let pr = (isMetric ? cond.pressureHpa : cond.pressureInhg) {
-                            metricPill(label: "BARO", value: String(format: isMetric ? "%.0f hPa" : "%.2f\"", pr))
+                            metricPill(label: "Pressure", value: String(format: isMetric ? "%.0f hPa" : "%.2f\"", pr))
                         }
                     }
 
@@ -344,30 +349,30 @@ struct CommandGridView: View {
                             ForEach(p.alerts.prefix(2)) { a in
                                 HStack(spacing: 5) {
                                     Image(systemName: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 9))
+                                        .font(.system(size: 11))
                                     Text(a.event)
-                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .font(.system(size: 11, weight: .semibold))
                                         .lineLimit(1)
                                 }
                                 .foregroundStyle(WxGlassTheme.conditionRed)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 3.5)
-                                .background(WxGlassTheme.conditionRed.opacity(0.14), in: Capsule())
+                                .background(WxGlassTheme.conditionRed.opacity(0.12), in: Capsule())
                             }
                         }
                     }
                 } else if card.isLoading {
                     VStack(spacing: 6) {
-                        ProgressView().controlSize(.small).tint(WxTheme.snwCyan)
-                        Text("DOWNLINKING STATION TELEMETRY…")
-                            .font(.system(size: 8.5, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwCyan)
+                        ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                        Text("Loading station…")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 20)
                 }
 
-                Divider().background(WxTheme.border.opacity(0.2))
+                Divider().overlay(WxGlassTheme.surfaceDivider)
 
                 // Card Footer Quick Actions
                 HStack(spacing: 6) {
@@ -377,15 +382,15 @@ struct CommandGridView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "rectangle.split.2x1.fill")
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 11))
                             Text("Tactical")
                         }
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(WxGlassTheme.cyan.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 0.8))
+                        .frame(minHeight: 28)
+                        .background(WxGlassTheme.activityFill, in: Capsule())
+                        .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
 
@@ -396,15 +401,15 @@ struct CommandGridView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "dot.radiowaves.left.and.right")
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 11))
                             Text("Radar")
                         }
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.textSecondary)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(Color.white.opacity(0.06), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                        .frame(minHeight: 28)
+                        .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                        .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
 
@@ -414,9 +419,9 @@ struct CommandGridView: View {
                         Task { await store.refreshSingleGridCard(card.locationKey) }
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(WxGlassTheme.textSecondary)
-                            .padding(5)
+                            .frame(width: 28, height: 28)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Refresh \(card.displayName)")
@@ -426,9 +431,9 @@ struct CommandGridView: View {
                         Task { await store.refreshGrid() }
                     } label: {
                         Image(systemName: "pin.slash")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(WxGlassTheme.textMuted)
-                            .padding(5)
+                            .frame(width: 28, height: 28)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(card.displayName) from Grid")
@@ -461,9 +466,8 @@ struct CommandGridView: View {
                 .frame(maxWidth: 420)
 
             VStack(spacing: 8) {
-                Text("QUICK-PIN REGIONAL PRESETS")
-                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                    .tracking(0.5)
+                Text("Quick-pin presets")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textMuted)
 
                 HStack(spacing: 6) {
@@ -486,13 +490,13 @@ struct CommandGridView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 9))
+                    .font(.system(size: 11))
                 Text(loc)
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
             }
             .foregroundStyle(WxGlassTheme.cyan)
             .padding(.horizontal, 10)
-            .padding(.vertical, 5.5)
+            .frame(minHeight: 28)
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
         }
         .buttonStyle(.plain)

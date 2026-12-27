@@ -44,7 +44,7 @@ final class LocationDeniedUITests: XCTestCase {
         let app = try launch(auth: "denied", recordOpens: true)
         let window = app.windows["wx"]
         XCTAssertTrue(window.waitForExistence(timeout: 8))
-        XCTAssertTrue(window.staticTexts["TACTICAL SENSOR CONTROL"].waitForExistence(timeout: 8))
+        XCTAssertTrue(element(window, "wx.current-location").waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Tonight"].waitForExistence(timeout: 10), "forecast never loaded. \(debugLog())")
 
         let gps = element(window, "wx.use-current-location")
@@ -105,7 +105,7 @@ final class LocationDeniedUITests: XCTestCase {
         let app = try launch(auth: "denied")
         let window = app.windows["wx"]
         XCTAssertTrue(window.waitForExistence(timeout: 8))
-        XCTAssertTrue(window.staticTexts["TACTICAL SENSOR CONTROL"].waitForExistence(timeout: 8))
+        XCTAssertTrue(element(window, "wx.current-location").waitForExistence(timeout: 8))
 
         app.typeKey("w", modifierFlags: .command)
         let closed = Date().addingTimeInterval(4)
@@ -115,7 +115,7 @@ final class LocationDeniedUITests: XCTestCase {
         XCTAssertFalse(app.windows["wx"].exists, "desk still open")
 
         app.statusItems.firstMatch.click()
-        let card = app.staticTexts["TACTICAL SENSOR CONTROL"]
+        let card = app.staticTexts["Location & Units"]
         if !card.waitForExistence(timeout: 6) {
             app.statusItems.firstMatch.click()
         }
@@ -176,11 +176,11 @@ final class LocationDeniedUITests: XCTestCase {
 
         postLocationAuth("authorizedWhenInUse")
         XCTAssertTrue(waitForLocationFetch(above: before, timeout: 20), "grant did not fetch --location.\n\(debugLog())")
-        let field = locationField(in: window)
-        XCTAssertTrue(field.waitForExistence(timeout: 3))
-        let value = field.value as? String ?? ""
+        let locLabel = element(window, "wx.current-location")
+        XCTAssertTrue(locLabel.waitForExistence(timeout: 3))
+        let value = (locLabel.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? locLabel.label
         XCTAssertFalse(value.isEmpty)
-        XCTAssertNotEqual(value, "Zip or City, ST")
+        XCTAssertNotEqual(value, "Current Location")
         XCTAssertFalse(value.contains("kCLErrorDomain"))
         XCTAssertFalse(value.contains("error 1"))
         assertNoRawCoreLocation(app)
@@ -214,9 +214,10 @@ final class LocationDeniedUITests: XCTestCase {
         XCTAssertTrue(waitHittable(gps, timeout: 5), "GPS button stayed disabled after re-allow")
         gps.click()
         XCTAssertTrue(waitForLocationFetch(above: before, timeout: 20), "second GPS tap did not fetch --location.\n\(debugLog())")
-        let value = locationField(in: window).value as? String ?? ""
+        let locEl = element(window, "wx.current-location")
+        let value = (locEl.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? locEl.label
         XCTAssertFalse(value.isEmpty)
-        XCTAssertNotEqual(value, "Zip or City, ST")
+        XCTAssertNotEqual(value, "Current Location")
         XCTAssertFalse(value.contains("kCLErrorDomain"))
         XCTAssertFalse(element(window, "wx.location-denied").exists)
         let alert = element(app, "wx.location-alert")

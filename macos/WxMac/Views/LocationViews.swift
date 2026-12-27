@@ -41,7 +41,7 @@ struct LocationBarView: View {
                     store.locationInput = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(WxGlassTheme.textMuted)
                 }
                 .buttonStyle(.plain)
@@ -84,6 +84,66 @@ struct LocationBarView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, isHUD ? 5.5 : 6.5)
         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
+        .onReceive(NotificationCenter.default.publisher(for: .wxFocusLocationSearch)) { _ in
+            isSearchFocused = true
+        }
+    }
+}
+
+/// Dedicated search input for the Phase 3 split desk toolbar.
+/// Keeps its own query state separate from the currently displayed location.
+struct DeskLocationSearchField: View {
+    @EnvironmentObject var store: WeatherStore
+    @State private var query: String = ""
+    @FocusState private var isSearchFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WxGlassTheme.textMuted)
+
+            TextField(
+                "Search",
+                text: $query,
+                prompt: Text("City, ST or ZIP").foregroundStyle(WxGlassTheme.textMuted)
+            )
+            .textFieldStyle(.plain)
+            .focused($isSearchFocused)
+            .accessibilityIdentifier("wx.location")
+            .accessibilityLabel("Location search")
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(WxGlassTheme.textPrimary)
+            .onSubmit {
+                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                store.locationInput = trimmed
+                query = ""
+                Task { await store.applyLocationAndUnits() }
+            }
+
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(WxGlassTheme.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+                .help("Clear search")
+            }
+
+            LocationsDropdownMenu()
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 28)
+        .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1)
+        )
         .onReceive(NotificationCenter.default.publisher(for: .wxFocusLocationSearch)) { _ in
             isSearchFocused = true
         }
@@ -169,22 +229,22 @@ struct FavoritesQuickBarView: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "star.fill")
-                                    .font(.system(size: 8.5))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(WxGlassTheme.gold)
                                 Text(fav.name)
-                                    .font(.system(size: 10, weight: isSelected ? .bold : .semibold, design: .rounded))
+                                    .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
                             }
                             .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
+                            .frame(minHeight: 26)
                             .background(
-                                isSelected ? WxGlassTheme.gold.opacity(0.22) : Color.white.opacity(0.06),
+                                isSelected ? WxGlassTheme.waitingFill : WxGlassTheme.surfaceGrouped,
                                 in: Capsule()
                             )
                             .overlay(
                                 Capsule()
                                     .strokeBorder(
-                                        isSelected ? WxGlassTheme.gold.opacity(0.75) : Color.white.opacity(0.14),
-                                        lineWidth: isSelected ? 1.0 : 0.7
+                                        isSelected ? WxGlassTheme.gold.opacity(0.65) : WxGlassTheme.surfaceDivider,
+                                        lineWidth: 1
                                     )
                             )
                             .foregroundStyle(isSelected ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)

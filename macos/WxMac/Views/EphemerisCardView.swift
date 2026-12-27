@@ -5,15 +5,15 @@ struct EphemerisCardView: View {
 
     var body: some View {
         WxGlassCard(
-            title: "Solar Arc & Ephemeris",
-            tag: "ASTRO.ORBIT",
+            title: "Sun and Moon",
+            tag: nil,
             accent: WxGlassTheme.gold
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("SOLAR ELEVATION")
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                        Text("Solar elevation")
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.textMuted)
 
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -46,8 +46,8 @@ struct EphemerisCardView: View {
                             .frame(width: 6, height: 6)
                             .shadow(color: regimeColor.opacity(0.8), radius: 2)
 
-                        Text(regime.uppercased())
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        Text(regime)
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(regimeColor)
                     }
                     .padding(.horizontal, 10)
@@ -98,7 +98,7 @@ struct EphemerisCardView: View {
                     }
                 }
 
-                Divider().overlay(Color.white.opacity(0.10))
+                Divider().overlay(WxGlassTheme.surfaceDivider)
 
                 // Vector Lunar Ephemeris Row (SF Symbols — Zero OS Color Emojis)
                 HStack(alignment: .center, spacing: 10) {
@@ -117,12 +117,12 @@ struct EphemerisCardView: View {
                         HStack(spacing: 8) {
                             if let illum = astronomy.moonIlluminationPct {
                                 Text("\(String(format: "%.0f%%", illum)) illuminated")
-                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(WxGlassTheme.gold)
                             }
                             if let age = astronomy.moonAgeDays {
                                 Text("Age \(String(format: "%.1fd", age))")
-                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(WxGlassTheme.textMuted)
                             }
                         }
@@ -148,25 +148,26 @@ struct EphemerisCardView: View {
     private func horizonChip(label: String, value: String, icon: String, color: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(color)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(label.uppercased())
-                    .font(.system(size: 8, weight: .bold, design: .rounded))
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(WxGlassTheme.textMuted)
                 Text(value)
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
                     .foregroundStyle(WxGlassTheme.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.85)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-        .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+        .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -176,24 +177,23 @@ struct EphemerisCardView: View {
 
         HStack(spacing: 5) {
             Image(systemName: "moonphase.new.moon")
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(WxGlassTheme.textMuted)
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.12))
+                    .fill(WxGlassTheme.surfaceDivider)
                     .frame(width: 50, height: 5)
 
                 Circle()
                     .fill(WxGlassTheme.gold)
                     .frame(width: 7, height: 7)
-                    .shadow(color: WxGlassTheme.gold.opacity(0.7), radius: 2)
                     .offset(x: max(0, min(43, 50 * ratio)))
             }
             .frame(width: 50, height: 7)
 
             Image(systemName: "moonphase.full.moon")
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(WxGlassTheme.gold)
         }
     }

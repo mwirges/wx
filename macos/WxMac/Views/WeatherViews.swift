@@ -3,8 +3,27 @@ import SwiftUI
 struct NowBlockView: View {
     @EnvironmentObject var store: WeatherStore
     var compact: Bool = false
-    /// Popover: concise telemetry grid.
+    /// Popover: concise telemetry table.
     var popoverMetrics: Bool = false
+
+    private var isMetric: Bool { store.units == "metric" }
+
+    private var todayRangeSummary: String? {
+        guard let first = store.payload?.forecast?.synopticRows(units: store.units).first else { return nil }
+        var parts: [String] = []
+        if let hi = first.highText { parts.append("High \(hi)") }
+        if let lo = first.lowText { parts.append("Low \(lo)") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func feelsSummary(_ c: Conditions?) -> String? {
+        guard let c else { return nil }
+        let temp = isMetric ? c.feelsLikeC : c.feelsLikeF
+        guard let temp else { return nil }
+        let rounded = temp.rounded()
+        let val = String(format: "%.0f°", rounded == 0 ? 0.0 : rounded)
+        return "\(c.feelsLikeLabel) \(val)"
+    }
 
     var body: some View {
         let c = store.payload?.conditions
@@ -18,172 +37,230 @@ struct NowBlockView: View {
                         .font(.system(size: 32, weight: .medium))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(symTint)
-                        .shadow(color: symTint.opacity(0.4), radius: 5)
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(store.displayTemp)
                                 .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .monospacedDigit()
                                 .foregroundStyle(WxGlassTheme.textPrimary)
                             if let desc, !desc.isEmpty {
                                 Text(desc)
-                                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                                    .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(WxGlassTheme.textSecondary)
                                     .lineLimit(1)
                             }
                         }
-                        Text(c?.location ?? "—")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(WxGlassTheme.textMuted)
-                            .lineLimit(1)
+                        if let feels = feelsSummary(c) {
+                            Text(feels)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(WxGlassTheme.textSecondary)
+                                .lineLimit(1)
+                        } else if let loc = c?.location {
+                            Text(loc)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(WxGlassTheme.textMuted)
+                                .lineLimit(1)
+                        }
                     }
 
                     Spacer()
                 }
             } else {
-                HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: 14) {
                     Image(systemName: sym)
                         .font(.system(size: 40, weight: .medium))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(symTint)
-                        .shadow(color: symTint.opacity(0.45), radius: 8)
 
                     Text(store.displayTemp)
-                        .font(.system(size: 50, weight: .bold, design: .rounded))
+                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(WxGlassTheme.textPrimary)
-                        .shadow(color: Color.black.opacity(0.25), radius: 6, y: 2)
 
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let desc, !desc.isEmpty {
+                            Text(desc)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(WxGlassTheme.textPrimary)
+                                .lineLimit(2)
+                        }
+                        let metaParts = [feelsSummary(c), todayRangeSummary].compactMap { $0 }
+                        if !metaParts.isEmpty {
+                            Text(metaParts.joined(separator: " · "))
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(WxGlassTheme.textSecondary)
+                                .lineLimit(2)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
                 }
 
-                Text(c?.location ?? "—")
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.textPrimary)
-
-                if let desc, !desc.isEmpty {
-                    Text(desc)
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.textSecondary)
-                }
-
-                if let station = c?.station {
-                    let localTime = WxDateFormatters.formatIsoShortTime(c?.observedAt)
-                    let label = localTime.map { "\(station.uppercased()) · Updated \($0)" } ?? station.uppercased()
-                    Text(label)
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(WxGlassTheme.textMuted)
+                HStack(spacing: 6) {
+                    if let loc = c?.location, !loc.isEmpty {
+                        Text(loc)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.textHeaderMeta)
+                            .lineLimit(1)
+                    }
+                    if let station = c?.station {
+                        let localTime = WxDateFormatters.formatIsoShortTime(c?.observedAt)
+                        let label = localTime.map { "\(station.uppercased()) · Updated \($0)" } ?? station.uppercased()
+                        if c?.location?.isEmpty == false {
+                            Text("·")
+                                .foregroundStyle(WxGlassTheme.textMuted)
+                        }
+                        Text(label)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(WxGlassTheme.textMuted)
+                            .lineLimit(1)
+                    }
                 }
             }
 
-            metricsGrid(c)
+            if popoverMetrics {
+                compactReadingsTable(c)
+            } else {
+                deskReadingsTable(c)
+            }
+        }
+    }
+
+    private func readingPairs(_ c: Conditions?) -> [(left: (String, String), right: (String, String))] {
+        let humStr = c?.humidityPct.map { String(format: "%.0f%%", $0) } ?? "—"
+        let dpStr: String = {
+            if isMetric { return c?.dewPointC.map { String(format: "%.0f°", $0) } ?? "—" }
+            return c?.dewPointF.map { String(format: "%.0f°", $0) } ?? "—"
+        }()
+        let windStr: String = {
+            let dir = c?.windDirection.map { " \($0)" } ?? ""
+            if isMetric, let w = c?.windKph { return String(format: "%.0f km/h%@", w, dir) }
+            if !isMetric, let w = c?.windMph { return String(format: "%.0f mph%@", w, dir) }
+            return "—"
+        }()
+        let gustStr: String = {
+            if isMetric, let g = c?.windGustKph, g > 0 { return String(format: "%.0f km/h", g) }
+            if !isMetric, let g = c?.windGustMph, g > 0 { return String(format: "%.0f mph", g) }
+            return "—"
+        }()
+        let pressureStr: String = {
+            if isMetric, let p = c?.pressureHpa { return String(format: "%.0f hPa", p) }
+            if !isMetric, let p = c?.pressureInhg { return String(format: "%.2f inHg", p) }
+            return "—"
+        }()
+        let visStr: String = {
+            if isMetric, let v = c?.visibilityM { return String(format: "%.1f km", v / 1000) }
+            if !isMetric, let v = c?.visibilityMi { return String(format: "%.1f mi", v) }
+            return "—"
+        }()
+
+        var rows: [(left: (String, String), right: (String, String))] = [
+            (("Humidity", humStr), ("Dew point", dpStr)),
+            (("Wind", windStr), ("Gusts", gustStr)),
+            (("Pressure", pressureStr), ("Visibility", visStr))
+        ]
+
+        if let aq = c?.airQuality ?? store.payload?.airQuality,
+           aq.aqi != nil || aq.uvIndex != nil {
+            let aqiStr: String = {
+                guard let aqi = aq.aqi else { return "—" }
+                if let cat = aq.category, !cat.isEmpty { return "\(aqi), \(cat)" }
+                return "\(aqi)"
+            }()
+            let uvStr: String = {
+                guard let uv = aq.uvIndex else { return "—" }
+                if let cat = aq.uvCategory, !cat.isEmpty { return String(format: "%.1f, %@", uv, cat) }
+                return String(format: "%.1f", uv)
+            }()
+            rows.append((("Air quality", aqiStr), ("UV index", uvStr)))
+        }
+
+        return rows
+    }
+
+    @ViewBuilder
+    private func deskReadingsTable(_ c: Conditions?) -> some View {
+        let rows = readingPairs(c)
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { idx, pair in
+                if idx > 0 {
+                    Divider().overlay(WxGlassTheme.surfaceDivider)
+                }
+                HStack(spacing: 16) {
+                    readingCell(label: pair.left.0, value: pair.left.1)
+                    readingCell(label: pair.right.0, value: pair.right.1)
+                }
+                .padding(.vertical, 6)
+            }
         }
     }
 
     @ViewBuilder
-    private func metricsGrid(_ c: Conditions?) -> some View {
-        let metric = store.units == "metric"
-        FlowMetrics(isPopover: popoverMetrics) {
-            if let h = c?.humidityPct {
-                MetricChip(label: "Humidity", value: String(format: "%.0f%%", h), symbol: "drop.fill")
-            }
-            if metric {
-                if let dp = c?.dewPointC {
-                    MetricChip(label: "Dew Point", value: String(format: "%.0f°", dp), symbol: "thermometer.medium")
-                }
+    private func compactReadingsTable(_ c: Conditions?) -> some View {
+        let humStr = c?.humidityPct.map { String(format: "%.0f%%", $0) } ?? "—"
+        let dpStr: String = {
+            if isMetric { return c?.dewPointC.map { String(format: "%.0f°", $0) } ?? "—" }
+            return c?.dewPointF.map { String(format: "%.0f°", $0) } ?? "—"
+        }()
+        let windStr: String = {
+            let dir = c?.windDirection.map { " \($0)" } ?? ""
+            if isMetric {
                 if let w = c?.windKph {
-                    let dir = c?.windDirection.map { " \($0)" } ?? ""
-                    let value = (popoverMetrics && (c?.windGustKph ?? 0) > 0)
-                        ? String(format: "%.0fG%.0f km/h%@", w, c?.windGustKph ?? 0, dir)
-                        : String(format: "%.0f km/h%@", w, dir)
-                    MetricChip(label: "Wind", value: value, symbol: "wind")
+                    if let g = c?.windGustKph, g > 0 { return String(format: "%.0fG%.0f km/h%@", w, g, dir) }
+                    return String(format: "%.0f km/h%@", w, dir)
                 } else if let g = c?.windGustKph, g > 0 {
-                    MetricChip(label: "Gust", value: String(format: "%.0f km/h", g), symbol: "wind")
-                }
-                if !popoverMetrics, let g = c?.windGustKph, g > 0 {
-                    MetricChip(label: "Gust", value: String(format: "%.0f km/h", g), symbol: "wind")
-                }
-                if let f = c?.feelsLikeC {
-                    MetricChip(label: c?.feelsLikeLabel ?? "Feels", value: String(format: "%.0f°", f), symbol: "thermometer.sun.fill")
-                }
-                if let p = c?.pressureHpa {
-                    MetricChip(label: "Pressure", value: String(format: "%.0f hPa", p), symbol: "gauge.with.dots.needle.bottom.50percent")
-                }
-                if let v = c?.visibilityM {
-                    MetricChip(label: "Vis", value: String(format: "%.1f km", v / 1000), symbol: "eye.fill")
+                    return String(format: "G%.0f km/h", g)
                 }
             } else {
-                if let dp = c?.dewPointF {
-                    MetricChip(label: "Dew Point", value: String(format: "%.0f°", dp), symbol: "thermometer.medium")
-                }
                 if let w = c?.windMph {
-                    let dir = c?.windDirection.map { " \($0)" } ?? ""
-                    let value = (popoverMetrics && (c?.windGustMph ?? 0) > 0)
-                        ? String(format: "%.0fG%.0f mph%@", w, c?.windGustMph ?? 0, dir)
-                        : String(format: "%.0f mph%@", w, dir)
-                    MetricChip(label: "Wind", value: value, symbol: "wind")
+                    if let g = c?.windGustMph, g > 0 { return String(format: "%.0fG%.0f mph%@", w, g, dir) }
+                    return String(format: "%.0f mph%@", w, dir)
                 } else if let g = c?.windGustMph, g > 0 {
-                    MetricChip(label: "Gust", value: String(format: "%.0f mph", g), symbol: "wind")
-                }
-                if !popoverMetrics, let g = c?.windGustMph, g > 0 {
-                    MetricChip(label: "Gust", value: String(format: "%.0f mph", g), symbol: "wind")
-                }
-                if let f = c?.feelsLikeF {
-                    MetricChip(label: c?.feelsLikeLabel ?? "Feels", value: String(format: "%.0f°", f), symbol: "thermometer.sun.fill")
-                }
-                if let p = c?.pressureInhg {
-                    MetricChip(label: "Pressure", value: String(format: "%.2f inHg", p), symbol: "gauge.with.dots.needle.bottom.50percent")
-                }
-                if let v = c?.visibilityMi {
-                    MetricChip(label: "Vis", value: String(format: "%.1f mi", v), symbol: "eye.fill")
+                    return String(format: "G%.0f mph", g)
                 }
             }
+            return "—"
+        }()
+        let fourthPair: (String, String) = {
+            if isMetric, let p = c?.pressureHpa { return ("Pressure", String(format: "%.0f hPa", p)) }
+            if !isMetric, let p = c?.pressureInhg { return ("Pressure", String(format: "%.2f inHg", p)) }
+            if isMetric, let v = c?.visibilityM { return ("Visibility", String(format: "%.1f km", v / 1000)) }
+            if !isMetric, let v = c?.visibilityMi { return ("Visibility", String(format: "%.1f mi", v)) }
+            return ("Pressure", "—")
+        }()
 
-            // Solar & Lunar Telemetry (SF Symbols — Zero OS Color Emojis)
-            if let astro = c?.astronomy ?? store.payload?.astronomy {
-                if astro.isPolarDay == true {
-                    MetricChip(label: "Sun", value: "Polar Day", symbol: "sun.max.fill")
-                } else if astro.isPolarNight == true {
-                    MetricChip(label: "Sun", value: "Polar Night", symbol: "moon.stars.fill")
-                } else if let sr = astro.sunriseFormatted, let ss = astro.sunsetFormatted {
-                    if popoverMetrics {
-                        MetricChip(label: "Sun", value: "↑\(sr) ↓\(ss)", symbol: "sun.horizon.fill")
-                    } else {
-                        MetricChip(label: "Sunrise", value: sr, symbol: "sunrise.fill")
-                        MetricChip(label: "Sunset", value: ss, symbol: "sunset.fill")
-                        if let dl = astro.dayLength {
-                            MetricChip(label: "Daylight", value: dl, symbol: "clock.fill")
-                        }
-                    }
-                }
-
-                if let phase = astro.moonPhase {
-                    let moonSym = ConditionSymbol.moonSymbol(for: phase)
-                    if popoverMetrics {
-                        let illum = astro.moonIlluminationPct.map { String(format: " (%.0f%%)", $0) } ?? ""
-                        MetricChip(label: "Moon", value: "\(phase)\(illum)", symbol: moonSym)
-                    } else {
-                        MetricChip(label: "Moon", value: phase, symbol: moonSym)
-                        if let illum = astro.moonIlluminationPct {
-                            MetricChip(label: "Moon Illum", value: String(format: "%.0f%%", illum), symbol: moonSym)
-                        }
-                        if let age = astro.moonAgeDays {
-                            MetricChip(label: "Moon Age", value: String(format: "%.1fd", age), symbol: "moon.stars.fill")
-                        }
-                    }
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                readingCell(label: "Humidity", value: humStr, compact: true)
+                readingCell(label: "Dew point", value: dpStr, compact: true)
             }
-
-            if let aq = c?.airQuality ?? store.payload?.airQuality {
-                if let aqi = aq.aqi {
-                    let cat = aq.category.map { " (\($0))" } ?? ""
-                    MetricChip(label: "AQI", value: "\(aqi)\(cat)", symbol: "aqi.medium")
-                }
-                if let uv = aq.uvIndex {
-                    let cat = aq.uvCategory.map { " (\($0))" } ?? ""
-                    MetricChip(label: "UV Index", value: String(format: "%.1f%@", uv, cat), symbol: "sun.max.trianglebadge.exclamationmark")
-                }
+            .padding(.vertical, 5)
+            Divider().overlay(WxGlassTheme.surfaceDivider)
+            HStack(spacing: 12) {
+                readingCell(label: "Wind", value: windStr, compact: true)
+                readingCell(label: fourthPair.0, value: fourthPair.1, compact: true)
             }
+            .padding(.vertical, 5)
         }
+    }
+
+    private func readingCell(label: String, value: String, compact: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: compact ? 11 : 12))
+                .foregroundStyle(WxGlassTheme.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(WxGlassTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -241,13 +318,13 @@ struct PeriodsListView: View {
                         rowSummary(row, weekMin: weekMin, weekMax: weekMax, compact: true)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(WxGlassTheme.surfaceGrouped, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     } else {
                         DisclosureGroup {
                             VStack(alignment: .leading, spacing: 6) {
                                 periodDetailBlock(row.primaryPeriod, heading: row.secondaryPeriod != nil ? row.primaryPeriod.name : nil)
                                 if let night = row.secondaryPeriod {
-                                    Divider().overlay(Color.white.opacity(0.08))
+                                    Divider().overlay(WxGlassTheme.surfaceDivider)
                                     periodDetailBlock(night, heading: night.name)
                                 }
                             }
@@ -255,10 +332,10 @@ struct PeriodsListView: View {
                         } label: {
                             rowSummary(row, weekMin: weekMin, weekMax: weekMax, compact: false)
                         }
-                        .tint(WxGlassTheme.cyan.opacity(0.85))
+                        .tint(WxGlassTheme.cyan)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(WxGlassTheme.surfaceGrouped, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
             }
@@ -285,20 +362,22 @@ struct PeriodsListView: View {
             if let pop = row.precipPct, pop > 0 {
                 HStack(spacing: 2) {
                     Image(systemName: "drop.fill")
-                        .font(.system(size: compact ? 7.5 : 8))
+                        .font(.system(size: 11))
                     Text(String(format: "%.0f%%", pop))
-                        .font(.system(size: compact ? 9 : 9.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
                 }
-                .foregroundStyle(WxGlassTheme.cyan)
-                .padding(.horizontal, compact ? 5 : 6)
+                .foregroundStyle(WxGlassTheme.activityText)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(WxGlassTheme.cyan.opacity(0.14), in: Capsule())
+                .background(WxGlassTheme.activityFill, in: Capsule())
             }
 
             switch row.kind {
             case .paired:
                 Text(row.lowText ?? "—")
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
+                    .monospacedDigit()
                     .foregroundStyle(WxGlassTheme.textMuted)
                     .frame(width: compact ? 28 : 30, alignment: .trailing)
 
@@ -313,17 +392,19 @@ struct PeriodsListView: View {
                 }
 
                 Text(row.highText ?? "—")
-                    .font(.system(size: compact ? 12.5 : 14, weight: .bold, design: .rounded))
+                    .font(.system(size: compact ? 12.5 : 14, weight: .bold))
+                    .monospacedDigit()
                     .foregroundStyle(WxGlassTheme.textPrimary)
                     .frame(width: compact ? 30 : 32, alignment: .trailing)
 
             case .nightOnly:
                 HStack(spacing: 4) {
                     Text("Low")
-                        .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.periwinkle)
                     Text(row.lowText ?? "—")
-                        .font(.system(size: compact ? 12 : 13.5, weight: .bold, design: .rounded))
+                        .font(.system(size: compact ? 12 : 13.5, weight: .bold))
+                        .monospacedDigit()
                         .foregroundStyle(WxGlassTheme.textPrimary)
                 }
                 .padding(.horizontal, compact ? 7 : 9)
@@ -334,10 +415,11 @@ struct PeriodsListView: View {
             case .dayOnly:
                 HStack(spacing: 4) {
                     Text("High")
-                        .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.gold)
                     Text(row.highText ?? "—")
-                        .font(.system(size: compact ? 12 : 13.5, weight: .bold, design: .rounded))
+                        .font(.system(size: compact ? 12 : 13.5, weight: .bold))
+                        .monospacedDigit()
                         .foregroundStyle(WxGlassTheme.textPrimary)
                 }
                 .padding(.horizontal, compact ? 7 : 9)
@@ -360,8 +442,8 @@ struct PeriodsListView: View {
     private func periodDetailBlock(_ p: Period, heading: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if let heading {
-                Text(heading.uppercased())
-                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                Text(heading)
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textMuted)
             }
             if let detail = p.detailedDescription {
@@ -373,21 +455,21 @@ struct PeriodsListView: View {
             HStack(spacing: 12) {
                 if let pop = p.probabilityOfPrecipitation {
                     Label(String(format: "Precip %.0f%%", pop), systemImage: "drop.fill")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WxGlassTheme.activityText)
                 }
                 if let wind = windSummary(p) {
                     Label(wind, systemImage: "wind")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(WxGlassTheme.textSecondary)
                 }
                 if let dp = p.dewPointF, store.units != "metric" {
                     Text("Dew Point \(Int(dp))°")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(WxGlassTheme.textMuted)
                 } else if let dp = p.dewPointC, store.units == "metric" {
                     Text("Dew Point \(Int(dp))°")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(WxGlassTheme.textMuted)
                 }
             }
@@ -444,7 +526,7 @@ struct AlertsListView: View {
                 }
             }
         } else {
-            WxGlassCard(title: "Active NWS Watches & Warnings", tag: "\(withBand.count)", accent: WxGlassTheme.conditionRed) {
+            WxGlassCard(title: "Active Alerts", tag: "\(withBand.count)", accent: WxGlassTheme.conditionRed) {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(withBand, id: \.0.id) { item in
                         DisclosureGroup {
@@ -489,8 +571,8 @@ struct AlertsListView: View {
                         .foregroundStyle(WxGlassTheme.textSecondary)
                         .lineLimit(popoverMode ? 1 : 2)
                 } else if let exp = alert.expires {
-                    Text("EXPIRES \(exp)")
-                        .font(.system(size: 9.5, design: .monospaced))
+                    Text("Expires \(WxDateFormatters.formatIsoShortTime(exp) ?? exp)")
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textMuted)
                         .lineLimit(1)
                 }
@@ -525,8 +607,6 @@ struct ControlsBar: View {
                         Task { await store.applyLocationAndUnits() }
                     }
 
-                    menuBarFormatMenu(compact: true)
-
                     refreshButton
 
                     Spacer(minLength: 4)
@@ -550,8 +630,6 @@ struct ControlsBar: View {
                     .onChange(of: store.units) { _, _ in
                         Task { await store.applyLocationAndUnits() }
                     }
-
-                    menuBarFormatMenu(compact: false)
 
                     refreshButton
 
@@ -580,8 +658,8 @@ struct ControlsBar: View {
                 }
             } else if let warn = store.payload?.warning, !warn.isEmpty {
                 Text(warn)
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.amber)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(WxGlassTheme.waitingText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -590,7 +668,7 @@ struct ControlsBar: View {
     private var locationAccessOffNotice: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(LocationManagerError.accessOffMessage)
-                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(WxGlassTheme.conditionRed)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
@@ -600,7 +678,7 @@ struct ControlsBar: View {
                 store.openLocationSettings()
             } label: {
                 Text("Open Location Services Settings")
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .underline()
                     .foregroundStyle(WxGlassTheme.cyan)
             }
@@ -608,46 +686,6 @@ struct ControlsBar: View {
             .accessibilityIdentifier("wx.open-location-settings")
             .accessibilityLabel("Open Location Services Settings")
         }
-    }
-
-    @ViewBuilder
-    private func menuBarFormatMenu(compact: Bool) -> some View {
-        Menu {
-            Text("MENU BAR & HUD MODE")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-            Divider()
-            ForEach(MenuBarFormat.allCases) { fmt in
-                Button {
-                    store.setMenuBarFormat(fmt)
-                } label: {
-                    HStack {
-                        Text(fmt.displayName)
-                        if store.menuBarFormat == fmt {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "menubar.arrow.up.rectangle")
-                    .font(.system(size: 9))
-                    .foregroundStyle(WxGlassTheme.cyan)
-                Text(store.menuBarFormat.rawValue.capitalized)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.textPrimary)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7.5, weight: .bold))
-                    .foregroundStyle(WxGlassTheme.textMuted)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .wxFrostedCapsule(accent: WxGlassTheme.cyan)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .accessibilityLabel("Menu Bar and HUD Mode")
-        .help("Configure macOS Menu Bar & HUD Popover Mode (Compact, Standard, Tactical)")
     }
 
     private var refreshButton: some View {
@@ -661,17 +699,17 @@ struct ControlsBar: View {
                         .frame(width: 14, height: 14)
                 } else {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(WxGlassTheme.cyan)
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Refresh")
-        .help("Refresh Sensor Telemetry (⌘R)")
+        .help("Refresh (⌘R)")
         .disabled(store.isLoading)
     }
 
@@ -681,17 +719,17 @@ struct ControlsBar: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 9))
+                    .font(.system(size: 11))
                 Text("Radar")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
             .foregroundStyle(WxGlassTheme.cyan)
         }
         .buttonStyle(.plain)
-        .help("Open Radar Tactical Array (⌘3)")
+        .help("Open Radar (⌘3)")
     }
 
     private var openDeskButton: some View {
@@ -700,17 +738,17 @@ struct ControlsBar: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "macwindow")
-                    .font(.system(size: 9))
+                    .font(.system(size: 11))
                 Text("Desk")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
             .foregroundStyle(WxGlassTheme.cyan)
         }
         .buttonStyle(.plain)
-        .help("Open Tactical Console (⌘1)")
+        .help("Open Tactical (⌘1)")
     }
 }
 
@@ -752,26 +790,29 @@ struct HourlyStripView: View {
 
         return VStack(spacing: 3) {
             Text(hour)
-                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
                 .foregroundStyle(WxGlassTheme.textSecondary)
             Image(systemName: sym)
                 .font(.system(size: 13, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(iconTint)
             Text(temp)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold))
+                .monospacedDigit()
                 .foregroundStyle(WxGlassTheme.textPrimary)
             if let pop = p.probabilityOfPrecipitation, pop > 0 {
                 Text(String(format: "%.0f%%", pop))
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.cyan)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(WxGlassTheme.activityText)
             }
         }
-        .frame(minWidth: 48)
+        .frame(minWidth: 50)
         .padding(.vertical, 6)
         .padding(.horizontal, 5)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(hour) \(temp)")
     }

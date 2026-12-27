@@ -461,4 +461,48 @@ final class WeatherStoreAndServicesTests: XCTestCase {
         XCTAssertEqual(store.recentLocations, ["46802", "60601"])
         XCTAssertNil(store.undoBanner)
     }
+
+    @MainActor
+    func testActiveFeedStatusesAndStaleSummary() {
+        let store = WeatherStore(backend: MockWeatherBackend())
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+
+        store.selectedDeskTab = .dual
+        store.lastRefreshed = now.addingTimeInterval(-60)
+        store.lastRadarRefreshed = now.addingTimeInterval(-120)
+        store.lastNowcastRefreshed = now.addingTimeInterval(-90)
+        XCTAssertEqual(store.activeFeedStatuses(now: now).map(\.name), ["Conditions", "Radar", "Nowcast"])
+        XCTAssertNil(store.staleFeedSummary(now: now))
+
+        // Single stale feed names the feed and age in minutes
+        store.lastRadarRefreshed = now.addingTimeInterval(-18 * 60)
+        XCTAssertEqual(store.staleFeedSummary(now: now), "Radar 18m old")
+
+        // Multiple stale feeds
+        store.lastRefreshed = now.addingTimeInterval(-20 * 60)
+        XCTAssertEqual(store.staleFeedSummary(now: now), "Conditions & Radar stale")
+
+        // Error takes precedence and names the failing feed
+        store.nowcastErrorMessage = "timeout"
+        XCTAssertEqual(store.staleFeedSummary(now: now), "Nowcast failed")
+
+        store.selectedDeskTab = .radar
+        store.radarErrorMessage = "offline"
+        XCTAssertEqual(store.staleFeedSummary(now: now), "Radar failed")
+    }
+
+    func testMenuBarFormatPersistenceViaWxConfig() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wx-menubar-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cfgURL = dir.appendingPathComponent("config.json")
+        setenv("WX_CONFIG", cfgURL.path, 1)
+        defer { unsetenv("WX_CONFIG") }
+
+        WxConfig.setMenuBarFormat(MenuBarFormat.tactical.rawValue)
+        XCTAssertEqual(WxConfig.load().menuBarFormat, "tactical")
+
+        WxConfig.setMenuBarFormat(MenuBarFormat.compact.rawValue)
+        XCTAssertEqual(WxConfig.load().menuBarFormat, "compact")
+    }
 }

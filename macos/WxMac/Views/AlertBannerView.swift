@@ -96,17 +96,30 @@ struct AlertBannerView: View {
 
     private func banner(lead: RankedBannerAlert, extra: Int) -> some View {
         let kind = lead.kind
-        return Button {
-            showDetails = true
-        } label: {
-            bannerLabel(alert: lead.alert, kind: kind, extra: extra)
+        let a11ySummary = [
+            lead.alert.event,
+            expiryText(lead.alert.expires).map { "Expires \($0)" },
+            extra > 0 ? "+\(extra) more" : nil,
+            "View Advisory"
+        ]
+        .compactMap { $0 }
+        .joined(separator: ", ")
+
+        return VStack(spacing: 0) {
+            Button {
+                showDetails = true
+            } label: {
+                bannerLabel(alert: lead.alert, kind: kind, extra: extra)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(kind.accessibilityID)
+            .accessibilityLabel(a11ySummary)
+            .popover(isPresented: $showDetails, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                AlertBannerDetailView()
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("alert-banner")
         .accessibilityElement(children: .contain)
-        .popover(isPresented: $showDetails, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
-            AlertBannerDetailView()
-        }
+        .accessibilityIdentifier("alert-banner")
     }
 
     private func bannerLabel(alert: Alert, kind: AlertBannerKind, extra: Int) -> some View {
@@ -123,11 +136,10 @@ struct AlertBannerView: View {
                 .tracking(0.3)
                 .lineLimit(1)
                 .layoutPriority(1)
-                .accessibilityIdentifier(kind.accessibilityID)
 
             if let expiry = expiryText(alert.expires) {
-                Text("EXPIRES \(expiry.uppercased())")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                Text("Expires \(expiry)")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .opacity(0.92)
                     .lineLimit(1)
             }
@@ -136,7 +148,7 @@ struct AlertBannerView: View {
 
             if extra > 0 {
                 Text("+\(extra) more")
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2.5)
                     .background(Color.black.opacity(0.22), in: Capsule())
@@ -145,9 +157,9 @@ struct AlertBannerView: View {
 
             HStack(spacing: 3) {
                 Text("View Advisory")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 11, weight: .semibold))
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 3.5)
@@ -224,7 +236,7 @@ struct AlertBannerDetailView: View {
         if let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textMuted)
                 Text(value)
                     .font(.system(size: 11.5))

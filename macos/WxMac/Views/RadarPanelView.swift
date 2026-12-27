@@ -33,17 +33,17 @@ struct RadarProductMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.cyan)
                 Text(selectedOption.label)
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textPrimary)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 7.5, weight: .bold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.cyan.opacity(0.85))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5.5)
+            .frame(minHeight: 28)
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
         }
         .menuStyle(.borderlessButton)
@@ -92,17 +92,17 @@ struct RadarCoverageMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: (store.currentRadarBBox != nil || store.selectedRadarRadius > 200) ? "circle.grid.cross.fill" : "circle.circle")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle((store.currentRadarBBox != nil || store.selectedRadarRadius > 200) ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
                 Text("Scale · \(selectedOption.label)")
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textPrimary)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 7.5, weight: .bold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.cyan.opacity(0.85))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5.5)
+            .frame(minHeight: 28)
             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
         }
         .menuStyle(.borderlessButton)
@@ -176,46 +176,49 @@ struct RadarPanelView: View {
             } else if store.isRadarLoading {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.regular).tint(WxGlassTheme.cyan)
-                    Text("Acquiring NOAA MRMS Radar Array…")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyanSoft)
+                    Text("Loading radar…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WxGlassTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black.opacity(0.65))
+                .background(WxGlassTheme.surfaceCard)
             } else if let err = store.radarErrorMessage {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.title2)
                         .foregroundStyle(WxGlassTheme.conditionRed)
-                    Text("Telemetry Fault: \(err)")
-                        .font(.system(size: 11.5, design: .rounded))
+                    Text("Couldn't load radar: \(err)")
+                        .font(.system(size: 12))
                         .foregroundStyle(WxGlassTheme.conditionRed)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
-                    Button("Retry Scan") {
+                    Button("Retry") {
                         Task { await store.refreshRadar() }
                     }
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.cyan)
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 28)
+                    .font(.system(size: 11, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black.opacity(0.65))
+                .background(WxGlassTheme.surfaceCard)
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(.system(size: 32))
-                        .foregroundStyle(WxGlassTheme.cyan.opacity(0.6))
-                    Text("Radar Array Standby")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(WxGlassTheme.cyan.opacity(0.7))
+                    Text("Radar ready")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.textSecondary)
-                    Button("Engage Scan") {
+                    Button("Load Radar") {
                         Task { await store.refreshRadar() }
                     }
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WxGlassTheme.cyan)
+                    .buttonStyle(.borderedProminent)
+                    .tint(WxGlassTheme.cyan)
+                    .frame(minHeight: 28)
+                    .font(.system(size: 11, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black.opacity(0.65))
+                .background(WxGlassTheme.surfaceCard)
             }
 
             // 2. Floating Top Frosted Glass HUD Bar
@@ -233,12 +236,12 @@ struct RadarPanelView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "scope")
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                             Text("Recenter")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                         }
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 5.5)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                         .foregroundStyle(WxGlassTheme.textPrimary)
                     }
@@ -255,14 +258,14 @@ struct RadarPanelView: View {
                             let relText = WxDateFormatters.relativeAgeText(from: refreshed, now: timeline.date)
                             HStack(spacing: 5) {
                                 Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 9))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(WxGlassTheme.cyan)
                                 Text("\(WxDateFormatters.formatShortTime(refreshed)) (\(relText))")
-                                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(WxGlassTheme.textSecondary)
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 5.5)
+                            .frame(minHeight: 28)
                             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                         }
                     }
@@ -274,24 +277,23 @@ struct RadarPanelView: View {
                         Circle()
                             .fill(WxGlassTheme.nominalGreen)
                             .frame(width: 6, height: 6)
-                            .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
                         if isComp && stationList.count > 1 {
                             Text("MRMS Mosaic · \(stationList.count) Sites")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.cyanSoft)
                                 .help("Contributing NEXRAD radars: " + stationList.joined(separator: ", "))
                         } else if isComp {
                             Text("MRMS Composite")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.cyanSoft)
                         } else {
-                            Text("MRMS 1km Live")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            Text("MRMS Live")
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.textPrimary)
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
+                    .frame(minHeight: 28)
                     .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                 }
                 .padding(.horizontal, 14)
@@ -305,18 +307,18 @@ struct RadarPanelView: View {
                         HStack {
                             if let loc = store.radarPayload?.location {
                                 Text(loc)
-                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(WxGlassTheme.textPrimary)
                             }
                             if let st = store.radarPayload?.station, !st.isEmpty {
                                 Text("· \(st)")
-                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(WxGlassTheme.textSecondary)
                             }
                             Spacer()
                             if let vt = formattedValidTime {
                                 Text("Valid \(vt)")
-                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(WxGlassTheme.cyan)
                             }
                         }
@@ -324,22 +326,16 @@ struct RadarPanelView: View {
                         scaleBarView
                     }
                     .padding(12)
-                    .background {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
-                            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(WxGlassTheme.pillTintOverlay())
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1)
                     )
-                    .shadow(color: Color.black.opacity(0.32), radius: 14, y: 6)
+                    .shadow(color: Color.black.opacity(0.22), radius: 12, y: 4)
                     .frame(maxWidth: 420)
 
                     RadarTransportBar(compact: false)
-                        .frame(maxWidth: 460)
+                        .frame(maxWidth: 500)
 
                     Spacer()
                 }
@@ -347,20 +343,20 @@ struct RadarPanelView: View {
                 .padding(.bottom, 14)
             }
 
-            // Downlinking overlay indicator
+            // Updating overlay indicator
             if store.isRadarLoading && store.radarImage != nil {
                 VStack {
                     Spacer()
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(WxTheme.snwCyan)
-                        Text("DOWNLINKING MRMS TELEMETRY…")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(WxTheme.snwCyan)
+                        ProgressView().controlSize(.small).tint(WxGlassTheme.cyan)
+                        Text("Updating radar…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.textPrimary)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(WxTheme.snwChassis.opacity(0.9), in: Capsule())
-                    .overlay(Capsule().strokeBorder(WxTheme.snwCyan.opacity(0.5), lineWidth: 0.8))
+                    .frame(minHeight: 28)
+                    .background(WxGlassTheme.surfaceCard, in: Capsule())
+                    .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                     .padding(.bottom, 80)
                 }
             }
@@ -385,15 +381,15 @@ struct RadarPanelView: View {
                         let relText = WxDateFormatters.relativeAgeText(from: refreshed, now: timeline.date)
                         HStack(spacing: 4) {
                             Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(WxGlassTheme.cyan)
                             Text("\(WxDateFormatters.formatShortTime(refreshed)) · \(relText)")
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(WxGlassTheme.textSecondary)
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                     }
                 }
@@ -401,29 +397,29 @@ struct RadarPanelView: View {
 
             // Radar Map Display Area
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.black.opacity(0.65))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(WxGlassTheme.surfaceGrouped)
 
                 if let img = store.radarImage, let payload = store.radarPayload, payload.bbox != nil, payload.center != nil {
                     ZStack(alignment: .top) {
                         RadarMapView(payload: payload, image: img, recenterID: store.radarViewportRevision, onBBoxNeedsUpdate: { newBBox in
                             Task { await store.refreshRadar(bbox: newBBox) }
                         })
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                        // Floating frosted HUD controls
+                        // Floating HUD controls
                         HStack {
                             Button {
                                 Task { await store.recenterRadar() }
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "scope")
-                                        .font(.system(size: 9.5))
+                                        .font(.system(size: 11))
                                     Text("Recenter")
-                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
+                                .frame(minHeight: 28)
                                 .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                                 .foregroundStyle(WxGlassTheme.textPrimary)
                             }
@@ -439,38 +435,37 @@ struct RadarPanelView: View {
                             HStack(spacing: 5) {
                                 Circle()
                                     .fill(WxGlassTheme.nominalGreen)
-                                    .frame(width: 5.5, height: 5.5)
-                                    .shadow(color: WxGlassTheme.nominalGreen.opacity(0.8), radius: 3)
+                                    .frame(width: 6, height: 6)
                                 if isComp && stationList.count > 1 {
                                     Text("MRMS Mosaic (\(stationList.count))")
-                                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                        .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(WxGlassTheme.cyanSoft)
                                         .help("Contributing NEXRAD radars: " + stationList.joined(separator: ", "))
                                 } else if isComp {
                                     Text("MRMS Composite")
-                                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                        .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(WxGlassTheme.cyanSoft)
                                 } else {
-                                    Text("MRMS 1km Live")
-                                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                    Text("MRMS Live")
+                                        .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(WxGlassTheme.textPrimary)
                                 }
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .frame(minHeight: 28)
                             .wxFrostedCapsule(accent: WxGlassTheme.cyan)
                         }
                         .padding(10)
 
                         if store.isRadarLoading {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.black.opacity(0.48))
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(WxGlassTheme.surfaceCard.opacity(0.75))
                             VStack(spacing: 6) {
                                 ProgressView()
                                     .tint(WxGlassTheme.cyan)
-                                Text("Downlinking MRMS Telemetry…")
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(WxGlassTheme.cyanSoft)
+                                Text("Updating radar…")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(WxGlassTheme.textPrimary)
                             }
                         }
                     }
@@ -480,14 +475,14 @@ struct RadarPanelView: View {
                         Image(nsImage: img)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                         if store.isRadarLoading {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.black.opacity(0.48))
-                            ProgressView("Updating Sensors…")
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(WxGlassTheme.surfaceCard.opacity(0.75))
+                            ProgressView("Updating radar…")
                                 .tint(WxGlassTheme.cyan)
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.textPrimary)
                         }
                     }
@@ -497,9 +492,9 @@ struct RadarPanelView: View {
                         ProgressView()
                             .controlSize(.regular)
                             .tint(WxGlassTheme.cyan)
-                        Text("Acquiring NOAA MRMS Radar Array…")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(WxGlassTheme.cyanSoft)
+                        Text("Loading radar…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WxGlassTheme.textSecondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let err = store.radarErrorMessage {
@@ -507,31 +502,34 @@ struct RadarPanelView: View {
                         Image(systemName: "exclamationmark.triangle")
                             .font(.title2)
                             .foregroundStyle(WxGlassTheme.conditionRed)
-                        Text("Telemetry Fault: \(err)")
-                            .font(.system(size: 11, design: .rounded))
+                        Text("Couldn't load radar: \(err)")
+                            .font(.system(size: 11.5))
                             .foregroundStyle(WxGlassTheme.conditionRed)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
-                        Button("Retry Scan") {
+                        Button("Retry") {
                             Task { await store.refreshRadar() }
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "dot.radiowaves.left.and.right")
                             .font(.title)
-                            .foregroundStyle(WxGlassTheme.cyan.opacity(0.6))
-                        Text("Radar Array Standby")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(WxGlassTheme.cyan.opacity(0.7))
+                        Text("Radar ready")
+                            .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.textSecondary)
-                        Button("Engage Scan") {
+                        Button("Load Radar") {
                             Task { await store.refreshRadar() }
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
+                        .buttonStyle(.borderedProminent)
+                        .tint(WxGlassTheme.cyan)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -540,8 +538,8 @@ struct RadarPanelView: View {
             .frame(height: flexibleHeight ? nil : 380)
             .frame(maxHeight: flexibleHeight ? .infinity : 380)
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1)
             )
 
             // Radar Transport Playback Bar
@@ -553,18 +551,18 @@ struct RadarPanelView: View {
                 HStack {
                     if let loc = store.radarPayload?.location {
                         Text(loc)
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.textPrimary)
                     }
                     if let st = store.radarPayload?.station, !st.isEmpty {
                         Text("· \(st)")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.textSecondary)
                     }
                     Spacer()
                     if let vt = formattedValidTime {
                         Text("Valid \(vt)")
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(WxGlassTheme.cyanSoft)
                     }
                 }
@@ -572,7 +570,7 @@ struct RadarPanelView: View {
                 scaleBarView
 
                 Text(footerRadiusLabel)
-                    .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 11))
                     .foregroundStyle(WxGlassTheme.textMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -590,31 +588,31 @@ struct RadarPanelView: View {
             // Echo Tops Scale (kft)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 2) {
-                    Text("10 kft").font(.system(size: 8.5, weight: .medium, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
+                    Text("10 kft").font(.system(size: 11, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
                     Spacer()
                     Text("Echo Tops · Cloud Height")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.textSecondary)
                     Spacer()
-                    Text("60+ kft").font(.system(size: 8.5, weight: .medium, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
+                    Text("60+ kft").font(.system(size: 11, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
                 }
 
                 LinearGradient(
                     colors: [
-                        Color(red: 0.1, green: 0.3, blue: 0.8), // Deep blue (10-15 kft)
-                        Color(red: 0.1, green: 0.7, blue: 0.8), // Cyan (20-25 kft)
-                        Color(red: 0.1, green: 0.8, blue: 0.2), // Green (30-35 kft)
-                        Color(red: 0.9, green: 0.9, blue: 0.1), // Yellow (40-45 kft)
-                        Color(red: 1.0, green: 0.4, blue: 0.1), // Orange (50 kft)
-                        Color(red: 0.9, green: 0.1, blue: 0.1), // Red (55 kft)
-                        Color(red: 0.8, green: 0.1, blue: 0.8)  // Purple (60+ kft)
+                        Color(red: 0.1, green: 0.3, blue: 0.8),
+                        Color(red: 0.1, green: 0.7, blue: 0.8),
+                        Color(red: 0.1, green: 0.8, blue: 0.2),
+                        Color(red: 0.9, green: 0.9, blue: 0.1),
+                        Color(red: 1.0, green: 0.4, blue: 0.1),
+                        Color(red: 0.9, green: 0.1, blue: 0.1),
+                        Color(red: 0.8, green: 0.1, blue: 0.8)
                     ],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
-                .frame(height: 5.5)
+                .frame(height: 6)
                 .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 0.5))
 
                 HStack {
                     Text("Low Tops")
@@ -623,42 +621,42 @@ struct RadarPanelView: View {
                     Spacer()
                     Text("Convective Core")
                 }
-                .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                .font(.system(size: 11))
                 .foregroundStyle(WxGlassTheme.textMuted)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.white.opacity(0.05), in: nested)
-            .overlay(nested.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+            .background(WxGlassTheme.surfaceGrouped, in: nested)
+            .overlay(nested.strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
         } else {
             // dBZ Reflectivity Scale Bar
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 2) {
-                    Text("15 dBZ").font(.system(size: 8.5, weight: .medium, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
+                    Text("15 dBZ").font(.system(size: 11, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
                     Spacer()
-                    Text("Reflectivity · dBZ Intensity")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                    Text("Reflectivity · dBZ")
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.textSecondary)
                     Spacer()
-                    Text("70+ dBZ").font(.system(size: 8.5, weight: .medium, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
+                    Text("70+ dBZ").font(.system(size: 11, design: .monospaced)).foregroundStyle(WxGlassTheme.textSecondary)
                 }
 
                 LinearGradient(
                     colors: [
-                        Color(red: 0.1, green: 0.8, blue: 0.2),  // Light green (15-25)
-                        Color(red: 0.0, green: 0.6, blue: 0.1),  // Dark green (30)
-                        Color(red: 0.9, green: 0.9, blue: 0.1),  // Yellow (35-40)
-                        Color(red: 1.0, green: 0.5, blue: 0.0),  // Orange (45-50)
-                        Color(red: 0.9, green: 0.1, blue: 0.1),  // Red (55-60)
-                        Color(red: 0.8, green: 0.0, blue: 0.8),  // Purple (65)
-                        Color(red: 0.9, green: 0.6, blue: 0.9)   // White/Pink (70+)
+                        Color(red: 0.1, green: 0.8, blue: 0.2),
+                        Color(red: 0.0, green: 0.6, blue: 0.1),
+                        Color(red: 0.9, green: 0.9, blue: 0.1),
+                        Color(red: 1.0, green: 0.5, blue: 0.0),
+                        Color(red: 0.9, green: 0.1, blue: 0.1),
+                        Color(red: 0.8, green: 0.0, blue: 0.8),
+                        Color(red: 0.9, green: 0.6, blue: 0.9)
                     ],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
-                .frame(height: 5.5)
+                .frame(height: 6)
                 .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 0.5))
 
                 HStack {
                     Text("Light")
@@ -667,13 +665,13 @@ struct RadarPanelView: View {
                     Spacer()
                     Text("Heavy / Severe")
                 }
-                .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                .font(.system(size: 11))
                 .foregroundStyle(WxGlassTheme.textMuted)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.white.opacity(0.05), in: nested)
-            .overlay(nested.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+            .background(WxGlassTheme.surfaceGrouped, in: nested)
+            .overlay(nested.strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
         }
     }
 }
@@ -723,29 +721,29 @@ struct RadarTransportBar: View {
     }
 
     var body: some View {
-        HStack(spacing: compact ? 6 : 10) {
+        HStack(spacing: compact ? 6 : 8) {
             // Play / Pause Capsule Pill
             Button {
                 store.toggleLoop()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: store.isLoopPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: compact ? 9 : 10, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                     if !compact {
                         Text(store.isLoopPlaying ? "Pause" : "Loop")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .font(.system(size: 11, weight: .semibold))
                     }
                 }
-                .foregroundStyle(store.isLoopPlaying ? Color(red: 0.03, green: 0.07, blue: 0.14) : WxGlassTheme.cyan)
-                .padding(.horizontal, compact ? 9 : 12)
-                .padding(.vertical, compact ? 5 : 6)
+                .foregroundStyle(store.isLoopPlaying ? WxGlassTheme.activityText : WxGlassTheme.cyan)
+                .padding(.horizontal, compact ? 10 : 12)
+                .frame(minHeight: 28)
                 .background(
-                    store.isLoopPlaying ? WxGlassTheme.cyan : WxGlassTheme.cyan.opacity(0.14),
+                    store.isLoopPlaying ? WxGlassTheme.activityFill : WxGlassTheme.surfaceGrouped,
                     in: Capsule()
                 )
                 .overlay(
                     Capsule()
-                        .strokeBorder(WxGlassTheme.cyan.opacity(store.isLoopPlaying ? 0.95 : 0.60), lineWidth: 1)
+                        .strokeBorder(store.isLoopPlaying ? WxGlassTheme.activityText.opacity(0.55) : WxGlassTheme.surfaceDivider, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
@@ -757,11 +755,11 @@ struct RadarTransportBar: View {
                 store.stepFrameBackward()
             } label: {
                 Image(systemName: "backward.frame.fill")
-                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textSecondary)
-                    .frame(width: compact ? 24 : 27, height: compact ? 24 : 27)
-                    .background(Color.white.opacity(0.07), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                    .frame(width: 28, height: 28)
+                    .background(WxGlassTheme.surfaceGrouped, in: Circle())
+                    .overlay(Circle().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .disabled(!hasFrames)
@@ -772,11 +770,11 @@ struct RadarTransportBar: View {
                 store.stepFrameForward()
             } label: {
                 Image(systemName: "forward.frame.fill")
-                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.textSecondary)
-                    .frame(width: compact ? 24 : 27, height: compact ? 24 : 27)
-                    .background(Color.white.opacity(0.07), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                    .frame(width: 28, height: 28)
+                    .background(WxGlassTheme.surfaceGrouped, in: Circle())
+                    .overlay(Circle().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .disabled(!hasFrames)
@@ -791,8 +789,8 @@ struct RadarTransportBar: View {
                             store.seekFrame(to: f.id)
                         } label: {
                             Capsule()
-                                .fill(isSelected ? WxGlassTheme.cyan : (f.isLive ? WxGlassTheme.nominalGreen.opacity(0.75) : Color.white.opacity(0.28)))
-                                .frame(width: compact ? 12 : 18, height: isSelected ? 8 : 5)
+                                .fill(isSelected ? WxGlassTheme.cyan : (f.isLive ? WxGlassTheme.nominalGreen.opacity(0.75) : WxGlassTheme.surfaceDivider))
+                                .frame(width: compact ? 12 : 16, height: isSelected ? 8 : 5)
                                 .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isSelected)
                         }
                         .buttonStyle(.plain)
@@ -808,7 +806,7 @@ struct RadarTransportBar: View {
             // Time & Relative Badge
             HStack(spacing: 6) {
                 Text(formattedTime)
-                    .font(.system(size: compact ? 9 : 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(WxGlassTheme.textPrimary)
 
                 let isLive = activeFrame?.isLive ?? true
@@ -818,19 +816,19 @@ struct RadarTransportBar: View {
                     HStack(spacing: 3) {
                         Circle()
                             .fill(isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
-                            .frame(width: 4.5, height: 4.5)
-                        Text(activeFrame?.label ?? "LIVE")
-                            .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                            .frame(width: 5, height: 5)
+                        Text(activeFrame?.label ?? "Live")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 28)
                     .background(
-                        (isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan).opacity(0.14),
+                        isLive ? WxGlassTheme.nominalFill : WxGlassTheme.activityFill,
                         in: Capsule()
                     )
                     .overlay(
-                        Capsule().strokeBorder((isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan).opacity(0.42), lineWidth: 0.8)
+                        Capsule().strokeBorder((isLive ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan).opacity(0.42), lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
@@ -844,18 +842,18 @@ struct RadarTransportBar: View {
                             ProgressView().controlSize(.mini)
                         } else {
                             Image(systemName: "arrow.clockwise")
-                                .font(.system(size: compact ? 8.5 : 9.5, weight: .bold))
+                                .font(.system(size: 11, weight: .semibold))
                         }
                     }
                     .foregroundStyle(WxGlassTheme.cyan)
-                    .frame(width: compact ? 24 : 26, height: compact ? 24 : 26)
-                    .background(Color.white.opacity(0.07), in: Circle())
-                    .overlay(Circle().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 0.8))
+                    .frame(width: 28, height: 28)
+                    .background(WxGlassTheme.surfaceGrouped, in: Circle())
+                    .overlay(Circle().strokeBorder(WxGlassTheme.cyan.opacity(0.38), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isRadarLoading)
                 .accessibilityLabel("Refresh Radar")
-                .help("Refresh NOAA MRMS radar telemetry now")
+                .help("Refresh radar now")
             }
 
             // Speed toggle (only in full HUD)
@@ -865,12 +863,12 @@ struct RadarTransportBar: View {
                     store.loopStepMs = fast ? 380 : 190
                 } label: {
                     Text(fast ? "2×" : "1×")
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(fast ? WxGlassTheme.cyan : WxGlassTheme.textSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4.5)
-                        .background(fast ? WxGlassTheme.cyan.opacity(0.16) : Color.white.opacity(0.07), in: Capsule())
-                        .overlay(Capsule().strokeBorder(fast ? WxGlassTheme.cyan.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 0.8))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(fast ? WxGlassTheme.activityText : WxGlassTheme.textSecondary)
+                        .padding(.horizontal, 9)
+                        .frame(minHeight: 28)
+                        .background(fast ? WxGlassTheme.activityFill : WxGlassTheme.surfaceGrouped, in: Capsule())
+                        .overlay(Capsule().strokeBorder(fast ? WxGlassTheme.cyan.opacity(0.55) : WxGlassTheme.surfaceDivider, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Loop Speed \(fast ? "2x" : "1x")")
@@ -915,37 +913,31 @@ struct RadarTransportBar: View {
                 HStack(spacing: 4) {
                     if let toast = exportToast {
                         Text(toast)
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(WxGlassTheme.nominalGreen)
                     } else {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: compact ? 8.5 : 9.5, weight: .bold))
+                            .font(.system(size: 11, weight: .semibold))
                         if !compact {
                             Text("Export")
-                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                         }
                     }
                 }
                 .foregroundStyle(exportToast != nil ? WxGlassTheme.nominalGreen : WxGlassTheme.cyan)
                 .padding(.horizontal, compact ? 8 : 10)
-                .padding(.vertical, compact ? 4.5 : 5)
-                .background(Color.white.opacity(0.07), in: Capsule())
-                .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.42), lineWidth: 0.8))
+                .frame(minHeight: 28)
+                .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                .overlay(Capsule().strokeBorder(WxGlassTheme.cyan.opacity(0.42), lineWidth: 1))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Export Scan: Copy PNG to clipboard, save PNG, or export animated GIF loop")
+            .help("Export radar: Copy PNG, save PNG, or export animated GIF loop")
         }
         .padding(.horizontal, compact ? 10 : 12)
         .padding(.vertical, compact ? 7 : 9)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(WxGlassTheme.pillTintOverlay())
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.9))
+        .background(WxGlassTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 }
 

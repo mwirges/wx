@@ -80,14 +80,15 @@ final class SettingsWindowUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5), "⌘, did not open Settings")
         selectSettingsTab("General", in: settings)
 
+        let appearance = settings.descendants(matching: .any).matching(identifier: "settings-appearance").firstMatch
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5), "settings-appearance missing")
+        let menuBarStyle = settings.descendants(matching: .any).matching(identifier: "settings-menubar-format").firstMatch
+        XCTAssertTrue(menuBarStyle.waitForExistence(timeout: 5), "settings-menubar-format missing")
+
         let field = settings.textFields["settings-default-location"]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "settings-default-location missing")
         field.click()
-        field.typeText("46802")
-
-        let saveBtn = settings.buttons["settings-save-defaults"]
-        XCTAssertTrue(saveBtn.waitForExistence(timeout: 3))
-        saveBtn.click()
+        field.typeText("46802\r")
 
         try waitConfigDefaultLocation("46802")
     }

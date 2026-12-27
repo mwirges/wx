@@ -22,7 +22,7 @@ struct OutdoorWindowCardView: View {
 
         WxGlassCard(
             title: "Best Outdoor Window",
-            tag: best.map { "\($0.score)/100 · \($0.rating.uppercased())" } ?? "WX.WINDOW",
+            tag: best.map { "\($0.score)/100 · \($0.rating)" },
             accent: accent
         ) {
             VStack(alignment: .leading, spacing: 10) {
@@ -41,8 +41,8 @@ struct OutdoorWindowCardView: View {
                     let alternates = Array(report.windows.dropFirst().prefix(2))
                     if !alternates.isEmpty {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("OTHER RANKED WINDOWS")
-                                .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                            Text("Other ranked windows")
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.textMuted)
                             ForEach(alternates) { win in
                                 compactWindowRow(win)
@@ -69,9 +69,10 @@ struct OutdoorWindowCardView: View {
                         Button("Retry") {
                             Task { await store.refreshWindow() }
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
                     }
                 }
             }
@@ -88,12 +89,12 @@ struct OutdoorWindowCardView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: act.icon)
-                                .font(.system(size: 9.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                             Text(act.label)
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold))
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
                         .wxFrostedCapsule(accent: WxGlassTheme.cyan, active: isSelected)
                         .foregroundStyle(isSelected ? WxGlassTheme.textPrimary : WxGlassTheme.textSecondary)
                     }
@@ -118,21 +119,21 @@ struct OutdoorWindowCardView: View {
 
                 if win.isGoldenHour == true {
                     Label("Golden Hour", systemImage: "sun.horizon.fill")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.gold)
-                        .padding(.horizontal, 7)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WxGlassTheme.waitingText)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
-                        .background(WxGlassTheme.gold.opacity(0.16), in: Capsule())
+                        .background(WxGlassTheme.waitingFill, in: Capsule())
                 }
 
                 Spacer()
 
                 Text("\(win.durationMinutes)m · \(win.score)/100")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(tint)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(tint.opacity(0.16), in: Capsule())
+                    .background(tint.opacity(0.14), in: Capsule())
             }
 
             HStack(spacing: 10) {
@@ -145,7 +146,7 @@ struct OutdoorWindowCardView: View {
                     Label("AQI \(aqi)", systemImage: "aqi.medium")
                 }
             }
-            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(WxGlassTheme.textSecondary)
 
             if !win.summary.isEmpty {
@@ -167,22 +168,22 @@ struct OutdoorWindowCardView: View {
         let windStr = isMetric ? String(format: "%.0f km/h", win.windKph) : String(format: "%.0f mph", win.windMph)
         HStack(spacing: 8) {
             Text(timeRangeText(start: win.startTime, end: win.endTime))
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(WxGlassTheme.textPrimary)
             Spacer()
             Text("\(tempStr) · \(windStr)")
-                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(WxGlassTheme.textSecondary)
             Text("\(win.score)")
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(tint)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(tint.opacity(0.15), in: Capsule())
+                .background(tint.opacity(0.14), in: Capsule())
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(WxGlassTheme.surfaceGrouped, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func timeRangeText(start: String, end: String) -> String {
@@ -211,7 +212,7 @@ struct WFOBriefingCardView: View {
         if payload != nil || store.isBriefingLoading || store.briefingErrorMessage != nil {
             WxGlassCard(
                 title: "WFO Forecaster Briefing",
-                tag: payload.map { "WFO.\($0.wfo.uppercased())" } ?? "NOAA.AFD",
+                tag: payload.map { $0.wfo.uppercased() },
                 accent: accent
             ) {
                 if let payload {
@@ -226,8 +227,8 @@ struct WFOBriefingCardView: View {
 
                         if let warnings = payload.warnings, !warnings.isEmpty {
                             Text(warnings.joined(separator: " · "))
-                                .font(.system(size: 10, design: .rounded))
-                                .foregroundStyle(WxGlassTheme.amber)
+                                .font(.system(size: 11))
+                                .foregroundStyle(WxGlassTheme.waitingText)
                         }
                     }
                 } else if store.isBriefingLoading {
@@ -250,9 +251,10 @@ struct WFOBriefingCardView: View {
                         Button("Retry") {
                             Task { await store.refreshBriefing() }
                         }
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WxGlassTheme.cyan)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .frame(minHeight: 28)
+                        .font(.system(size: 11, weight: .semibold))
                     }
                 }
             }
@@ -267,13 +269,13 @@ struct WFOBriefingCardView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Circle().fill(tint).frame(width: 6, height: 6)
-                Text("HAZARDOUS WEATHER OUTLOOK (HWO)")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                Text("Hazardous Weather Outlook")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(tint)
                 Spacer()
                 if let issued = WxDateFormatters.formatIsoShortTime(hwo.issuedAt) {
                     Text(issued)
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(WxGlassTheme.textMuted)
                 }
             }
@@ -307,23 +309,23 @@ struct WFOBriefingCardView: View {
         let shape = WxGlassTheme.nestedShape()
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("AREA FORECAST DISCUSSION (AFD)")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                Text("Area Forecast Discussion")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(WxGlassTheme.cyan)
                 Spacer()
                 if let office = afd.issuingOffice, !office.isEmpty {
                     Text(office)
-                        .font(.system(size: 9, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(WxGlassTheme.textMuted)
                         .lineLimit(1)
                 }
             }
 
             if let km = afd.keyMessages, !km.isEmpty {
-                briefingBlock("KEY MESSAGES", text: km)
+                briefingBlock("Key messages", text: km)
             }
             if let syn = afd.synopsis, !syn.isEmpty {
-                briefingBlock("SYNOPSIS", text: syn)
+                briefingBlock("Synopsis", text: syn)
             }
 
             let hasDetails = !(afd.shortTerm ?? "").isEmpty || !(afd.longTerm ?? "").isEmpty
@@ -331,35 +333,35 @@ struct WFOBriefingCardView: View {
                 DisclosureGroup(isExpanded: $showFullDiscussion) {
                     VStack(alignment: .leading, spacing: 6) {
                         if let st = afd.shortTerm, !st.isEmpty {
-                            briefingBlock("SHORT TERM", text: st)
+                            briefingBlock("Short term", text: st)
                         }
                         if let lt = afd.longTerm, !lt.isEmpty {
-                            briefingBlock("LONG TERM", text: lt)
+                            briefingBlock("Long term", text: lt)
                         }
                         if let fc = afd.forecaster, !fc.isEmpty {
                             Text("Forecaster: \(fc)")
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(WxGlassTheme.textMuted)
                         }
                     }
                     .padding(.top, 4)
                 } label: {
                     Text(showFullDiscussion ? "Hide Short & Long Term Discussion" : "Read Short & Long Term Discussion")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(WxGlassTheme.cyan)
                 }
                 .tint(WxGlassTheme.cyan)
             }
         }
         .padding(10)
-        .background(Color.white.opacity(0.05), in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+        .background(WxGlassTheme.surfaceGrouped, in: shape)
+        .overlay(shape.strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
     }
 
     private func briefingBlock(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WxGlassTheme.textMuted)
             Text(text)
                 .font(.system(size: 11.5))

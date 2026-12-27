@@ -48,8 +48,8 @@ struct NowcastCardView: View {
 
     var body: some View {
         WxGlassCard(
-            title: "Precipitation Nowcast",
-            tag: "RADAR.QPF",
+            title: "Next 6 Hours",
+            tag: nil,
             accent: statusColor
         ) {
             VStack(alignment: .leading, spacing: 10) {
@@ -74,16 +74,16 @@ struct NowcastCardView: View {
                     if let phase = nowcast.primaryPhase, !phase.isEmpty, phase.caseInsensitiveCompare("none") != .orderedSame {
                         HStack(spacing: 4) {
                             Image(systemName: phaseIcon(phase))
-                                .font(.system(size: 9.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(phaseColor(phase))
-                            Text(phase.uppercased())
-                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                            Text(phase.capitalized)
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(phaseColor(phase))
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3.5)
-                        .background(Color.white.opacity(0.06), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+                        .background(WxGlassTheme.surfaceGrouped, in: Capsule())
+                        .overlay(Capsule().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                     }
                 }
 
@@ -127,20 +127,20 @@ struct NowcastCardView: View {
                 if let intervals = nowcast.intervals, !intervals.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
-                            Text("15-MINUTE INTENSITY TIMELINE")
-                                .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                            Text("15-minute intensity")
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(WxGlassTheme.textMuted)
                             Spacer()
-                            Text(isMetric ? "RATE (MM/H)" : "RATE (IN/H)")
-                                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                            Text(isMetric ? "mm/h" : "in/h")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(WxGlassTheme.cyanSoft)
                         }
 
                         NowcastTimelineBarsView(intervals: Array(intervals.prefix(24)), isMetric: isMetric)
                     }
                     .padding(10)
-                    .background(Color.white.opacity(0.05), in: WxGlassTheme.nestedShape())
-                    .overlay(WxGlassTheme.nestedShape().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7))
+                    .background(WxGlassTheme.surfaceGrouped, in: WxGlassTheme.nestedShape())
+                    .overlay(WxGlassTheme.nestedShape().strokeBorder(WxGlassTheme.surfaceDivider, lineWidth: 1))
                 }
             }
         }
@@ -210,7 +210,7 @@ struct NowcastTimelineBarsView: View {
                     Text(last.formattedTime)
                 }
             }
-            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
             .foregroundStyle(WxGlassTheme.textMuted)
         }
     }
